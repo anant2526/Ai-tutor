@@ -17,7 +17,7 @@ def _fake_embed(text: str) -> np.ndarray:
     return v
 
 
-def embed(texts: list[str], batch: int = 16) -> np.ndarray:
+def embed(texts: list[str], on_progress=lambda done, total: None) -> np.ndarray:
     """Texts -> matrix of shape (number of texts, vector size).
 
     Every row is scaled to length 1, so a plain dot product equals cosine similarity.
@@ -27,8 +27,8 @@ def embed(texts: list[str], batch: int = 16) -> np.ndarray:
     if not texts:
         return np.zeros((0, 1), dtype="float32")
     rows = []
-    for i in range(0, len(texts), batch):
-        part = texts[i : i + batch]
+    for i in range(0, len(texts), C.EMBED_BATCH):
+        part = texts[i : i + C.EMBED_BATCH]
         if C.FAKE_MODELS:
             rows += [_fake_embed(t) for t in part]
         else:
@@ -39,6 +39,7 @@ def embed(texts: list[str], batch: int = 16) -> np.ndarray:
             )
             r.raise_for_status()
             rows += r.json()["embeddings"]
+        on_progress(len(rows), len(texts))
     m = np.array(rows, dtype="float32")
     length = np.linalg.norm(m, axis=1, keepdims=True)
     length[length == 0] = 1  # avoid dividing by zero

@@ -4,18 +4,16 @@ Run from the project folder: python -m scripts.eval Sound.pdf
 """
 import json
 import sys
-from pathlib import Path
 
-from app import chunker, config as C, extract, figures, images, rag
+from app import chunker, config as C, images, rag, reader
 
 if len(sys.argv) != 2:
     sys.exit(__doc__)
-pdf = Path(sys.argv[1]).read_bytes()
-pages = extract.extract_pages(pdf)
+pages, found = reader.read_pdf(sys.argv[1])
 chunks = chunker.chunk_pages(pages)
 vectors = rag.embed_chunks(chunks)
 chapter = " ".join(p["text"].replace("\n", " ") for p in pages)
-items = figures.extract_figures(pdf, pages) + images.supplied_images(chapter)
+items = found + images.supplied_images(chapter)
 image_vectors = images.embed_images(items)
 golden = json.loads((C.ROOT / "tests" / "golden.json").read_text(encoding="utf-8"))
 

@@ -65,9 +65,9 @@ def off_topic_reply(sections) -> str:
     """The refusal plus three real topics from this chapter, so the student knows what to ask."""
     topics = []
     for name in dict.fromkeys(sections):
-        m = re.match(r"^[\d.]+\s+(.+)$", name)
-        if m and len(m[1].split()) <= 6:
-            topics.append(m[1].capitalize() if m[1].isupper() else m[1])
+        name = re.sub(r"^[\d.]+\s+", "", name)  # '11.4 Range of Hearing' -> 'Range of Hearing'
+        if name not in ("Introduction", "Summary") and len(name.split()) <= 6:
+            topics.append(name.capitalize() if name.isupper() else name)
     if len(topics) < 3:
         return REFUSAL
     a, b, c = topics[0], topics[len(topics) // 2], topics[-1]

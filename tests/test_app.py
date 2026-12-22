@@ -4,7 +4,7 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from app import chunker, config as C, extract, figures, guards, images, llm, main, rag, store
+from app import chunker, config as C, extract, figures, guards, images, jobs, llm, main, rag, reader, search, store
 
 LEFT = [
     "11.1 Production of Sound",
@@ -55,6 +55,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "IMG_MIN_SIM", 0.15)
     monkeypatch.setattr(images, "supplied_images", lambda chapter: [])  # most tests use PDF figures only
     store._cache.clear()
+    jobs._jobs.clear()
     return TestClient(main.app)
 
 
@@ -320,3 +321,66 @@ def test_normal_questions_are_not_blocked(question):
 def test_off_topic_reply_suggests_real_topics():
     names = ["Introduction", "11.1 Production of Sound", "11.3.1 ECHO", "11.4 Range of Hearing", "Summary"]
     assert "Production of Sound, Echo or Range of Hearing" in guards.off_topic_reply(names)
+
+
+# ---- big PDFs ----
+def make_book(path, pages=40):
+    """A one-column book with bookmarks. Each chapter has its own 'Fig. 1'."""
+    doc, contents = pymupdf.open(), []
+    for n in range(1, pages + 1):
+        page = doc.new_page(width=600, height=800)
+        if n % 10 == 1:
+            page.insert_text((60, 100), f"All About Topic{n}", fontsize=16)
+            contents.append([1, f"All About Topic{n}", n])
+        for row in range(10):
+            page.insert_text((60, 140 + row * 14), f"Page {n} row {row} has a full line of text that crosses the middle of the page.")
+        if n % 10 == 2:
+            page.insert_text((60, 300), "The parts are shown in Fig. 1 below for the reader to study carefully.")
+            draw_figure(page, 240, 400, f"Fig. 1: Diagram of machine{n}")
+    doc.set_toc(contents)
+    doc.save(path)
+    return str(path)
+
+
+def test_book_read_in_parallel_equals_one_by_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(reader.os, "cpu_count", lambda: 3)  # really use several processes
+    path, seen = make_book(tmp_path / "book.pdf"), []
+    one = reader.read_pdf(path)
+    many = reader.read_pdf(path, parallel=True, on_progress=lambda done, total: seen.append((done, total)))
+    assert one == many and seen[-1] == (40, 40)
+    pages, found = many
+    assert [f["title"] for f in found] == [f"Diagram of machine{n}" for n in (2, 12, 22, 32)]  # four different 'Fig. 1'
+    assert {c["section"] for c in chunker.chunk_pages(pages)} == {f"All About Topic{n}" for n in (1, 11, 21, 31)}
+
+
+def test_background_upload_reports_status(client):
+    r = client.post("/upload?wait=false", files={"file": ("a.pdf", make_pdf())}).json()
+    assert r["status"] == "processing"
+    jobs._jobs[r["topicId"]]["future"].result()
+    assert client.get(f"/status/{r['topicId']}").json()["status"] == "ready"
+    bad = client.post("/upload?wait=false", files={"file": ("a.pdf", make_pdf(blank=True))}).json()
+    jobs._jobs[bad["topicId"]]["future"].exception()
+    failed = client.get(f"/status/{bad['topicId']}").json()
+    assert failed["status"] == "failed" and "Scanned" in failed["detail"]
+    assert client.get("/status/abc").status_code == 404
+
+
+def test_chat_while_reading_says_wait(client, monkeypatch):
+    monkeypatch.setattr(jobs, "state", lambda t: {"stage": "Reading pages", "percent": 10, "error": None})
+    assert ask(client, "abc123", "What is sound?").status_code == 409
+
+
+def test_keyword_search_finds_a_rare_word():
+    chunks = [{"section": "s", "text": f"sound travels in medium {n}"} for n in range(500)]
+    chunks[321]["text"] = "the stethoscope carries sound"
+    assert search.KeywordIndex(chunks).rank("How does a stethoscope carry sound?")[0] == 321
+
+
+def test_combined_ranking_prefers_chunks_in_both_lists():
+    assert rag.combine([1, 2, 3], [2, 9])[0] == 2
+
+
+def test_summary_does_not_swallow_the_next_chapter():
+    body = "\n".join(f"Line {n} of this page says that sound needs a medium to travel." for n in range(6))
+    pages = [{"page": 1, "text": f"Summary\n{body}"}] + [{"page": n, "text": body.replace("Line", f"P{n}")} for n in range(2, 7)]
+    assert chunker.chunk_pages(pages)[-1]["section"] == "Introduction"

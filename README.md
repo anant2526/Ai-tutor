@@ -28,7 +28,7 @@ To test the page without Ollama, set `FAKE_MODELS=1` and `MIN_SIM=0.1` before st
 
 **On upload:** PDF → clean text (`extract.py`) → chunks (`chunker.py`) → embeddings (`llm.py`) → saved in `data/<topicId>/` (`store.py`). Figures are cut out and embedded too (`figures.py`).
 
-**On each question:** embed the question → 4 best chunks (if the question names a section, only that section is used) → refuse if the best score is below `MIN_SIM` → LLM answers from those chunks → check the answer (`guards.py`) → pick an image (`images.py`)
+**On each question:** embed the question → rank chunks by meaning (embeddings) and by words (BM25) → combine both rankings → 4 best chunks (if the question names a section, only that section is used) → refuse if the best score is below `MIN_SIM` → LLM answers from those chunks → check the answer (`guards.py`) → pick an image (`images.py`)
 
 | Choice | Value | Why |
 |---|---|---|
@@ -36,8 +36,26 @@ To test the page without Ollama, set `FAKE_MODELS=1` and `MIN_SIM=0.1` before st
 | Overlap | about 30 words | Keeps an idea that falls on a chunk boundary |
 | K | 4 | About 600 words, which fits a small model's context |
 | `MIN_SIM` | 0.45 | TODO: your calibration result |
-| Storage | NumPy + JSON files | A chapter has too few chunks to need a vector database |
+| Storage | NumPy + JSON files | Searching 1,126 chunks takes about 1 ms, so a vector database is not needed |
 | Same PDF twice | Same `topicId` | The id is a hash of the file and settings, so no work is repeated |
+
+### Large PDFs (100+ pages)
+
+- **Parallel reading (`reader.py`):** pages do not depend on each other, so parts of 10 pages are read on up to 4 processor cores.
+- **One pass:** text and figures share the slow page-reading step, and pages without a caption skip figure detection.
+- **Background job (`jobs.py`):** the page shows progress, and the server keeps answering other students.
+- **Bookmarks:** the PDF's own bookmark list gives section names for books without numbered headings.
+- **Hybrid search (`search.py`):** BM25 finds rare words among many chunks. Rankings are joined with reciprocal rank fusion.
+- **Answer time does not grow with the PDF:** the LLM always gets 4 chunks.
+
+Reading time on a 2-core test machine, before embedding:
+
+| PDF | Before | After |
+|---|---|---|
+| 126 pages (the Sound chapter 9 times) | 41 s | 8 s |
+| *Pro Git*, 500 pages | 25 s, 12 figures found | 5 s, 155 figures found |
+
+If embedding is slow, try `EMBED_BATCH=64`. Uploads are limited to `MAX_PDF_MB=100`.
 
 ## 3. Image retrieval
 
@@ -115,10 +133,13 @@ Rule 1 gives one refusal sentence that code can detect. Rule 2 reduces hallucina
 
 | Endpoint | Input | Success | Errors |
 |---|---|---|---|
-| `POST /upload` | PDF file | `{topicId, pages, chunks, images}` | 400 not a PDF, 413 too large, 422 no text, 503 model off |
-| `POST /chat` | `{topicId, question}` | `{answer, image, sources, debug}` | 400 bad id, 404 unknown topic, 422 bad question, 503 model off |
+| `POST /upload` | PDF file, optional `?wait=false` | `{topicId, status, pages, chunks, images}` | 400 not a PDF, 413 too large, 422 no text, 503 model off |
+| `GET /status/{topicId}` | id in the URL | `{status, stage, percent}` while reading, then the same as upload | 400 bad id, 404 unknown topic |
+| `POST /chat` | `{topicId, question}` | `{answer, image, sources, debug}` | 400 bad id, 404 unknown topic, 409 still reading, 422 bad question, 503 model off |
 | `GET /images/{topicId}` | id in the URL | list of image metadata | 400 bad id, 404 unknown topic |
 | `GET /images/{topicId}/{filename}` | id and filename | the PNG picture | 400 bad id, 404 not found |
+
+By default `/upload` answers when the PDF is ready. With `?wait=false` it answers at once with the `topicId`, and `/status` reports progress. The web page uses this.
 
 ```bash
 curl -F "file=@Sound.pdf" http://127.0.0.1:8000/upload

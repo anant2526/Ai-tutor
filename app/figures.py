@@ -9,6 +9,8 @@ from collections import Counter
 
 import pymupdf
 
+from . import extract
+
 CAPTION = re.compile(r"^(?:Fig|Figure|Diagram)\b\.?\s*(\d+(?:[.\-]\d+)*)\s*[:.\-–]?\s*(.*)$", re.I)
 STOP_WORDS = set("a an and are as at be by for from in into is it its just of off on one or shown "
                  "both high low large small big some that the their this through to used using which with".split())
@@ -16,6 +18,10 @@ STOP_WORDS = set("a an and are as at be by for from in into is it its just of of
 
 def _area(r) -> float:
     return max(r.width, 0) * max(r.height, 0)
+
+
+def _picture(page, box) -> bytes:
+    return page.get_pixmap(clip=box, dpi=170).tobytes("png")
 
 
 def _overlap(a, b) -> float:
@@ -35,10 +41,10 @@ def _graphics(page) -> list:
     return [r for r in rects if _area(r & page.rect) < limit]
 
 
-def _rows(page, left, right) -> list[dict]:
+def _rows(blocks, left, right) -> list[dict]:
     """Printed lines of text between two x positions, from top to bottom."""
     rows = []
-    lines = [line for b in page.get_text("dict")["blocks"] for line in b.get("lines", [])]
+    lines = [line for b in blocks for line in b.get("lines", [])]
     for line in sorted(lines, key=lambda n: (n["bbox"][3], n["bbox"][0])):
         box = pymupdf.Rect(line["bbox"])
         text = " ".join("".join(s["text"] for s in line["spans"]).split())
@@ -95,16 +101,25 @@ def _caption_text(rows, start) -> str:
     return text
 
 
-def _captioned_figures(page, number) -> list[dict]:
+def page_figures(page, blocks, number) -> list[dict]:
     width, middle = page.rect.width, page.rect.width / 2
+    texts = (" ".join("".join(s["text"] for s in line["spans"]).split())
+             for b in blocks for line in b.get("lines", []))
+    if not any(CAPTION.match(t) for t in texts):
+        return []  # most pages have no caption, so skip the slow part
     graphics, found = _graphics(page), []
+    two_columns = extract.has_two_columns(page, blocks)
     # Try captions in the left column, the right column, and across the full page.
     for name, left, right in (("left", 0, middle), ("right", middle, width), ("full", 0, width)):
-        rows = _rows(page, left, right)
+        if name != "full" and not two_columns:
+            continue
+        rows = _rows(blocks, left, right)
         for i, row in enumerate(rows):
             is_wide = row["box"].width > width * 0.6
-            if not CAPTION.match(row["text"]) or is_wide != (name == "full"):
+            if not CAPTION.match(row["text"]) or (two_columns and is_wide != (name == "full")):
                 continue
+            if any(f["label"] == f"Fig. {CAPTION.match(row['text'])[1]}" for f in found):
+                continue  # already found in its own column
             # The figure sits between the caption and the paragraph above it.
             top = _end_of_text_above(rows, i)
             space = pymupdf.Rect(left, top, right, row["box"].y0)
@@ -121,12 +136,13 @@ def _captioned_figures(page, number) -> list[dict]:
                     box |= label
             if box.width >= 50 and box.height >= 30:
                 m = CAPTION.match(_caption_text(rows, i))
-                found.append({"page": number, "box": (box + (-6, -6, 6, 6)) & space,
-                              "label": f"Fig. {m[1]}", "title": m[2].strip(" .") or f"Fig. {m[1]}"})
+                found.append({"page": number,
+                              "label": f"Fig. {m[1]}", "title": m[2].strip(" .") or f"Fig. {m[1]}",
+                              "png": _picture(page, (box + (-6, -6, 6, 6)) & space)})
     return found
 
 
-def _plain_images(doc) -> list[dict]:
+def plain_images(doc) -> list[dict]:
     """For PDFs without captions: every normal-sized image, described by the text around it."""
     uses = Counter(xref for page in doc for xref in {i[0] for i in page.get_images()})
     found = []
@@ -140,56 +156,63 @@ def _plain_images(doc) -> list[dict]:
             nearby = page.get_textbox(box + (-20, -60, 20, 60))
             words = " ".join(nearby.split())[:300]
             if words:
-                found.append({"page": number, "box": box, "label": f"Image on page {number}",
+                found.append({"page": number, "png": _picture(page, box), "label": f"Image on page {number}",
                               "title": " ".join(words.split()[:10])})
     return found
 
 
-def _mention(label):
-    """Matches text that refers to this figure, such as 'as shown in Fig. 11.9'."""
-    number = re.escape(label.split()[-1])
-    return re.compile(rf"\bFig(?:ure)?\b\.?\s*{number}(?!\.?\d)", re.I)
+MENTION = re.compile(r"\bFig(?:ure)?s?\b\.?\s*(\d+(?:[.\-]\d+)*)(?!\s*:)", re.I)
 
 
-def _describe(label, title, chapter) -> str:
-    """The caption plus up to two sentences from the chapter that mention this figure."""
-    if not label.startswith("Fig"):
-        return title
-    mention = _mention(label)
-    sentences = re.split(r"(?<!Fig\.)(?<=[.!?])\s+(?=[A-Z])", chapter)
-    return " ".join([title + "."] + [s[:300] for s in sentences if mention.search(s)][:2])
+def _mentions(pages) -> tuple[dict, dict]:
+    """One pass over the book: figure number -> sentences that mention it, and their pages."""
+    sentences, shown_on = {}, {}
+    for p in pages:
+        for sentence in re.split(r"(?<!Fig\.)(?<=[.!?])\s+(?=[A-Z])", p["text"].replace("\n", " ")):
+            for number in set(MENTION.findall(sentence)):
+                sentences.setdefault(number, []).append((p["page"], sentence[:300]))
+                shown_on.setdefault(number, set()).add(p["page"])
+    return sentences, shown_on
 
 
-def extract_figures(pdf: bytes, pages: list[dict]) -> list[dict]:
-    """Returns one item per figure: metadata plus the picture itself under 'png'."""
-    chapter = " ".join(p["text"].replace("\n", " ") for p in pages)
-    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
-        found = [f for n, page in enumerate(doc, start=1) for f in _captioned_figures(page, n)]
-        found = found or _plain_images(doc)
-        figures, seen = [], {}
-        for f in found:
-            key = f["label"] if f["label"].startswith("Fig") else (f["page"], tuple(f["box"]))
-            if key in seen:  # some PDFs contain the same page twice
-                seen[key]["pages"] = sorted({*seen[key]["pages"], f["page"]})
-                continue
-            shown_on = {f["page"]}
-            if f["label"].startswith("Fig"):
-                shown_on |= {p["page"] for p in pages if _mention(f["label"]).search(p["text"])}
-            name = f"fig_{len(figures) + 1:03d}"
-            words = re.findall(r"[a-z]{4,}", f["title"].lower())
-            figures.append({
-                "id": name,
-                "filename": f"{name}.png",
-                "title": f["title"],
-                "label": f["label"],
-                "pages": sorted(shown_on),  # pages that show or mention it
-                "keywords": list(dict.fromkeys(w for w in words if w not in STOP_WORDS)),
-                "description": _describe(f["label"], f["title"], chapter),
-                "png": doc[f["page"] - 1].get_pixmap(clip=f["box"], dpi=170).tobytes("png"),
-            })
-            seen[key] = figures[-1]
+def finish(found: list[dict], pages: list[dict]) -> list[dict]:
+    """Adds id, filename, keywords, description and pages to the figures that were found."""
+    sentences, shown_on = _mentions(pages)
+    figures, seen = [], {}
+    for f in found:
+        key = (f["label"], f["title"])  # chapters may each have their own 'Fig. 1'
+        if key in seen:  # some PDFs contain the same page twice
+            seen[key]["pages"] = sorted({*seen[key]["pages"], f["page"]})
+            continue
+        number, description, near = f["label"].split()[-1], f["title"], {f["page"]}
+        if f["label"].startswith("Fig"):
+            # Only text within 5 pages, so 'Fig. 1' of another chapter is not mixed in.
+            nearby = [s for page, s in sentences.get(number, []) if abs(page - f["page"]) <= 5]
+            near |= {page for page in shown_on.get(number, ()) if abs(page - f["page"]) <= 5}
+            description = " ".join([f["title"] + "."] + nearby[:2])
+        name = f"fig_{len(figures) + 1:03d}"
+        words = re.findall(r"[a-z]{4,}", f["title"].lower())
+        figures.append({
+            "id": name,
+            "filename": f"{name}.png",
+            "title": f["title"],
+            "label": f["label"],
+            "pages": sorted(near),  # pages that show or mention it
+            "keywords": list(dict.fromkeys(w for w in words if w not in STOP_WORDS)),
+            "description": description,
+            "png": f["png"],
+        })
+        seen[key] = figures[-1]
     # A word found in many captions ('sound') says nothing about which figure is right.
     common = Counter(k for f in figures for k in f["keywords"])
     for f in figures:
         f["keywords"] = [k for k in f["keywords"] if common[k] <= max(1, len(figures) // 4)]
     return figures
+
+
+def extract_figures(pdf, pages: list[dict]) -> list[dict]:
+    """Figures only, one page after another. The app uses reader.read_pdf, which is faster."""
+    with extract.open_pdf(pdf) as doc:
+        found = [f for n, page in enumerate(doc, start=1)
+                 for f in page_figures(page, extract.text_blocks(page), n)]
+        return finish(found or plain_images(doc), pages)

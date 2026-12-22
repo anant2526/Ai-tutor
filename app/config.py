@@ -14,13 +14,15 @@ FAKE_MODELS = os.getenv("FAKE_MODELS", "0") == "1"  # test the plumbing without 
 CHUNK_WORDS = int(os.getenv("CHUNK_WORDS", "140"))
 OVERLAP_WORDS = int(os.getenv("OVERLAP_WORDS", "30"))
 
+EMBED_BATCH = int(os.getenv("EMBED_BATCH", "32"))  # chunks sent to Ollama in one request
+
 # Retrieval. These cut-offs are starting guesses: run scripts/calibrate.py, then set your own.
 TOP_K = int(os.getenv("TOP_K", "4"))
 MIN_SIM = float(os.getenv("MIN_SIM", "0.45"))          # best chunk below this => refuse
 IMG_MIN_SIM = float(os.getenv("IMG_MIN_SIM", "0.40"))  # best image below this => no image
 
 # Limits and folders
-MAX_PDF_MB = int(os.getenv("MAX_PDF_MB", "20"))
+MAX_PDF_MB = int(os.getenv("MAX_PDF_MB", "100"))
 DATA_DIR = Path(os.getenv("DATA_DIR", ROOT / "data"))
 STATIC_DIR = ROOT / "static"
 IMAGE_DIR = STATIC_DIR / "images"          # the diagrams supplied with the assignment

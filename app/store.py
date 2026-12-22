@@ -6,22 +6,27 @@ import re
 import numpy as np
 
 from . import config as C
+from .search import KeywordIndex
 
 _cache = {}
+KEEP = 5  # chapters kept in memory; older ones are read from disk again when needed
 
 
 # Raise this when extraction or chunking code changes, so old saved topics are not reused.
-VERSION = 5
+VERSION = 6
 
 
 def _model_name() -> str:
     return "fake" if C.FAKE_MODELS else C.EMBED_MODEL
 
 
-def make_topic_id(pdf: bytes) -> str:
+def make_topic_id(file) -> str:
     """Same PDF + same settings = same id, so uploading a file twice does not redo the work."""
     settings = f"v{VERSION}|{_model_name()}|{C.CHUNK_WORDS}|{C.OVERLAP_WORDS}"
-    return hashlib.sha256(pdf + settings.encode()).hexdigest()[:12]
+    digest = hashlib.sha256(settings.encode())
+    while part := file.read(1024 * 1024):  # 1 MB at a time, so a big PDF never fills the memory
+        digest.update(part)
+    return digest.hexdigest()[:12]
 
 
 def _folder(topic_id: str):
@@ -58,8 +63,12 @@ def load(topic_id: str):
         topic["vectors"] = np.load(folder / "vectors.npy")
         topic["images"] = json.loads((folder / "images.json").read_text(encoding="utf-8"))
         topic["image_vectors"] = np.load(folder / "image_vectors.npy")
+        topic["index"] = KeywordIndex(topic["chunks"])
         _cache[topic_id] = topic
-    topic = _cache[topic_id]
+        while len(_cache) > KEEP:
+            _cache.pop(next(iter(_cache)), None)
+        return topic if topic["model"] == _model_name() else None
+    topic = _cache.get(topic_id) or {"model": None}
     # Vectors from two different models cannot be compared, so ask for a fresh upload.
     return topic if topic["model"] == _model_name() else None
 

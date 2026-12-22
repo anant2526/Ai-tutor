@@ -51,7 +51,8 @@ def in_topic(item: dict, topic_chunks: list[dict]) -> bool:
         return any(set(item["pages"]) & set(c["pages"]) for c in topic_chunks)
     number = re.escape(item["label"].split()[-1])
     mention = re.compile(rf"\bFig(?:ure)?\b\.?\s*{number}(?!\.?\d)", re.I)
-    return any(mention.search(c["text"]) for c in topic_chunks)
+    # The page check keeps 'Fig. 1' of one chapter apart from 'Fig. 1' of another.
+    return any(mention.search(c["text"]) and set(item["pages"]) & set(c["pages"]) for c in topic_chunks)
 
 
 def keyword_hits(item: dict, text: str) -> int:

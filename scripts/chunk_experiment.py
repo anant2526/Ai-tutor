@@ -5,11 +5,11 @@ Run from the project folder: python -m scripts.chunk_experiment Sound.pdf
 import json
 import sys
 
-from app import chunker, config as C, extract, rag
+from app import chunker, config as C, rag, reader
 
 if len(sys.argv) != 2:
     sys.exit(__doc__)
-pages = extract.extract_pages(sys.argv[1])
+pages = reader.read_pdf(sys.argv[1])[0]
 golden = json.loads((C.ROOT / "tests" / "golden.json").read_text(encoding="utf-8"))
 questions = [g for g in golden if g.get("expect_words")]
 

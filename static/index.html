@@ -15,6 +15,7 @@
   button { padding: 10px 16px; font: inherit; color: #fff; background: #1f5fbf; border: 0; border-radius: 8px; cursor: pointer; }
   button:disabled, #question:disabled { opacity: .5; cursor: not-allowed; }
   #status { flex-basis: 100%; color: #505b69; font-size: 14px; min-height: 21px; }
+  #progress { flex-basis: 100%; height: 8px; accent-color: #1f5fbf; }
   #log { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; background: #fff; border: 1px solid #d8dde3; border-radius: 8px; padding: 12px; }
   .msg { max-width: 85%; width: fit-content; padding: 10px 12px; margin-bottom: 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .you { margin-left: auto; background: #dce9fb; }
@@ -30,7 +31,8 @@
   <form id="uploadForm">
     <input type="file" id="file" accept="application/pdf" aria-label="Chapter PDF">
     <button id="uploadBtn">Upload</button>
-    <span id="status" role="status">Upload a chapter PDF to start.</span>
+    <progress id="progress" max="100" value="0" aria-label="Reading the PDF" hidden></progress>
+    <span id="status" role="status">Upload a PDF to start.</span>
   </form>
   <div id="log" aria-live="polite"></div>
   <form id="chatForm">
@@ -59,6 +61,11 @@ function setStatus(text, isError = false) {
   $('status').textContent = text;
   $('status').className = isError ? 'error' : '';
 }
+function showProgress(stage, percent) {
+  setStatus(`${stage}... ${percent}%`);
+  $('progress').hidden = false;
+  $('progress').value = percent;
+}
 function setChat(enabled) {
   $('question').disabled = $('sendBtn').disabled = !enabled;
 }
@@ -80,17 +87,24 @@ $('uploadForm').onsubmit = async event => {
   if (!file) return setStatus('Choose a PDF first.', true);
   $('uploadBtn').disabled = true;
   setChat(false);
-  setStatus('Reading the chapter. This can take a minute.');
+  showProgress('Uploading', 0);
   const body = new FormData();
   body.append('file', file);
   try {
-    const topic = await api('/upload', { method: 'POST', body });
+    let topic = await api('/upload?wait=false', { method: 'POST', body });
+    while (topic.status === 'processing') {
+      await new Promise(done => setTimeout(done, 700));
+      topic = await api('/status/' + topic.topicId);
+      if (topic.status === 'processing') showProgress(topic.stage, topic.percent);
+    }
+    if (topic.status === 'failed') throw new Error(topic.detail);
     topicId = topic.topicId;
     $('log').replaceChildren();
     setStatus(`Ready: ${file.name}, ${topic.pages} pages, ${topic.chunks} chunks, ${topic.images} diagrams`);
   } catch (error) {
     setStatus(error.message, true);
   }
+  $('progress').hidden = true;
   $('uploadBtn').disabled = false;
   setChat(topicId !== null);
 };

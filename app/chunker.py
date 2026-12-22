@@ -9,7 +9,16 @@ HEADING = re.compile(r"^\d{1,2}\.\d{1,2}(\.\d{1,2})?\s+[A-Z].{2,80}$")  # '11.2 
 SUMMARY = re.compile(r"^((what you have )?learnt|summary|key points)$", re.I)
 EXERCISES = re.compile(r"^(exercises?|review questions)$", re.I)  # questions without answers
 QUESTION_BOX = re.compile(r"^(Q\s*)?(Q?uestions?|In-?text questions?)$", re.I)
+END_PAGES = 3   # a summary or exercise part never runs longer than this
 MIN_WORDS = 15  # anything shorter is not worth storing
+
+
+def _listed_heading(line, headings):
+    """The bookmark title that this line is (or starts), or None."""
+    for title in headings:
+        if line == title or (len(line.split()) >= 4 and title.startswith(line)):
+            return title
+    return None
 
 
 def _count(sentences) -> int:
@@ -71,12 +80,18 @@ def chunk_pages(pages, target_words=None, overlap_words=None) -> list[dict]:
                 "section": section,
             })
 
+    section_page = 0  # where the current section began
+
     for p in pages:
+        if section in ("Summary", "Exercises") and p["page"] - section_page >= END_PAGES:
+            save()  # a new chapter must have started without a heading we recognise
+            current, has_new, section = [], False, "Introduction"
         # Group the page into (heading, lines below it). The first group has no new heading.
         groups = [(None, [])]
         for line in _without_question_boxes(p["text"].split("\n")):
-            if HEADING.match(line):
-                groups.append((line, []))
+            listed = _listed_heading(line, p.get("headings", []))
+            if listed or HEADING.match(line):
+                groups.append((listed or line, []))
             elif SUMMARY.match(line):
                 groups.append(("Summary", []))
             elif EXERCISES.match(line):
@@ -89,7 +104,7 @@ def chunk_pages(pages, target_words=None, overlap_words=None) -> list[dict]:
         for heading, lines in groups:
             if heading:  # a new section starts: close the old chunk, carry nothing over
                 save()
-                current, has_new, section = [], False, heading
+                current, has_new, section, section_page = [], False, heading, p["page"]
             for sentence in _sentences(lines, target):
                 current.append((sentence, p["page"]))
                 has_new = True

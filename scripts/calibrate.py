@@ -4,7 +4,7 @@ Run from the project folder: python -m scripts.calibrate Sound.pdf
 """
 import sys
 
-from app import chunker, extract, rag
+from app import chunker, rag, reader
 
 IN_CHAPTER = [
     "How is sound produced?",
@@ -25,13 +25,13 @@ NOT_IN_CHAPTER = [
 
 if len(sys.argv) != 2:
     sys.exit(__doc__)
-chunks = chunker.chunk_pages(extract.extract_pages(sys.argv[1]))
+chunks = chunker.chunk_pages(reader.read_pdf(sys.argv[1])[0])
 vectors = rag.embed_chunks(chunks)
 
 
 def show(title, questions):
     print(f"\n{title}")
-    scores = [max(s for _, s in rag.retrieve(q, chunks, vectors)[0]) for q in questions]
+    scores = [rag.retrieve(q, chunks, vectors)[2] for q in questions]
     for q, s in zip(questions, scores):
         print(f"  {s:.3f}  {q}")
     return scores

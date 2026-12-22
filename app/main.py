@@ -1,4 +1,7 @@
 """The front desk: receives requests, checks them, calls the other files, returns JSON."""
+import os
+import shutil
+import tempfile
 from typing import Annotated
 
 import httpx
@@ -7,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
-from . import chunker, config as C, extract, figures, images, rag, store
+from . import config as C, images, jobs, rag, store
 
 app = FastAPI(title="AI Tutor")
 app.mount("/static", StaticFiles(directory=C.STATIC_DIR), name="static")
@@ -21,13 +24,15 @@ class ChatIn(BaseModel):
 @app.exception_handler(httpx.HTTPError)
 async def model_error(request, exc):
     """Any Ollama problem becomes a clear 503 instead of a crash."""
+    return JSONResponse(status_code=503, content={"detail": model_message(exc)})
+
+
+def model_message(exc) -> str:
     if isinstance(exc, httpx.TimeoutException):
-        message = "The AI model took too long to reply. Please try again."
-    elif isinstance(exc, httpx.HTTPStatusError):
-        message = f"Ollama returned an error. Are {C.CHAT_MODEL} and {C.EMBED_MODEL} both pulled?"
-    else:
-        message = "The AI model isn't running. Start Ollama and try again."
-    return JSONResponse(status_code=503, content={"detail": message})
+        return "The AI model took too long to reply. Please try again."
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"Ollama returned an error. Are {C.CHAT_MODEL} and {C.EMBED_MODEL} both pulled?"
+    return "The AI model isn't running. Start Ollama and try again."
 
 
 def get_topic(topic_id: str) -> dict:
@@ -36,6 +41,9 @@ def get_topic(topic_id: str) -> dict:
     except ValueError as e:
         raise HTTPException(400, str(e))
     if topic is None:
+        job = jobs.state(topic_id)
+        if job and not job["error"]:
+            raise HTTPException(409, "This PDF is still being read. Please wait a moment.")
         raise HTTPException(404, "Unknown topicId. Upload a PDF first.")
     return topic
 
@@ -50,36 +58,58 @@ def home():
     return FileResponse(C.STATIC_DIR / "index.html")
 
 
+def summary(topic_id: str, topic: dict) -> dict:
+    return {"topicId": topic_id, "status": "ready", "pages": topic["pages"],
+            "chunks": len(topic["chunks"]), "images": len(topic["images"])}
+
+
 # Plain 'def' (not 'async def'): FastAPI runs it in a thread, so a slow upload
 # does not freeze the server for everyone else.
 @app.post("/upload")
-def upload(file: UploadFile = File(...)):
+def upload(file: UploadFile = File(...), wait: bool = True):
+    """wait=true answers when the PDF is ready. wait=false answers at once; then ask /status."""
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "Only .pdf files are accepted")
-    limit = C.MAX_PDF_MB * 1024 * 1024
-    data = file.file.read(limit + 1)
-    if len(data) > limit:
+    size = file.file.seek(0, os.SEEK_END)
+    file.file.seek(0)
+    if size > C.MAX_PDF_MB * 1024 * 1024:
         raise HTTPException(413, f"PDF is larger than {C.MAX_PDF_MB} MB")
-    if not data.startswith(b"%PDF"):  # a renamed .txt fails here
+    if file.file.read(4) != b"%PDF":  # a renamed .txt fails here
         raise HTTPException(400, "File is not a real PDF")
 
-    topic_id = store.make_topic_id(data)
+    file.file.seek(0)
+    topic_id = store.make_topic_id(file.file)
     topic = store.load(topic_id)
     if topic is None:
+        file.file.seek(0)
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as copy:
+            shutil.copyfileobj(file.file, copy)
+        job = jobs.start(topic_id, copy.name)
+        if not wait:
+            return {"topicId": topic_id, "status": "processing"}
         try:
-            pages = extract.extract_pages(data)
+            job.result()
         except ValueError as e:
             raise HTTPException(422, str(e))
-        chunks = chunker.chunk_pages(pages)
-        if not chunks:
-            raise HTTPException(422, "No usable text found")
-        chapter = " ".join(p["text"].replace("\n", " ") for p in pages)
-        found = figures.extract_figures(data, pages) + images.supplied_images(chapter)
-        store.save(topic_id, pages[-1]["page"], chunks, rag.embed_chunks(chunks),
-                   found, images.embed_images(found))
         topic = store.load(topic_id)
-    return {"topicId": topic_id, "pages": topic["pages"], "chunks": len(topic["chunks"]),
-            "images": len(topic["images"])}
+    return summary(topic_id, topic)
+
+
+@app.get("/status/{topic_id}")
+def status(topic_id: str):
+    """How far the reading of a PDF is: processing, ready or failed."""
+    job = jobs.state(topic_id)
+    if job and job["error"]:
+        e = job["error"]
+        message = (str(e) if isinstance(e, ValueError) else model_message(e) if isinstance(e, httpx.HTTPError)
+                   else "Something went wrong while reading this PDF.")
+        return {"topicId": topic_id, "status": "failed", "detail": message}
+    try:
+        return summary(topic_id, get_topic(topic_id))
+    except HTTPException as e:
+        if e.status_code != 409:
+            raise
+    return {"topicId": topic_id, "status": "processing", "stage": job["stage"], "percent": job["percent"]}
 
 
 @app.post("/chat")
@@ -88,7 +118,7 @@ def chat(body: ChatIn):
     question = rag.clean_question(body.question)
     # A diagram named in the question comes first. Otherwise look at the PDF's own figures.
     diagram = images.supplied_match(question, topic["images"], topic["image_vectors"])
-    result = rag.answer(question, topic["chunks"], topic["vectors"], diagram)
+    result = rag.answer(question, topic["chunks"], topic["vectors"], diagram, topic["index"])
 
     image = score = None  # a refusal never gets a picture
     if result["grounded"] and diagram:
