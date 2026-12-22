@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Tutor</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; color: #1c2430; background: #f5f6f8; margin: 0; }
+  main { max-width: 760px; height: 100dvh; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  h1 { font-size: 22px; margin: 0; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input[type=file] { max-width: 100%; }
+  #question { flex: 1; min-width: 0; padding: 10px 12px; font: inherit; border: 1px solid #aab2bd; border-radius: 8px; }
+  button { padding: 10px 16px; font: inherit; color: #fff; background: #1f5fbf; border: 0; border-radius: 8px; cursor: pointer; }
+  button:disabled, #question:disabled { opacity: .5; cursor: not-allowed; }
+  #status { flex-basis: 100%; color: #505b69; font-size: 14px; min-height: 21px; }
+  #log { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; background: #fff; border: 1px solid #d8dde3; border-radius: 8px; padding: 12px; }
+  .msg { max-width: 85%; width: fit-content; padding: 10px 12px; margin-bottom: 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .you { margin-left: auto; background: #dce9fb; }
+  .tutor { background: #eff1f4; }
+  .msg img { display: block; max-width: 100%; max-height: 300px; margin-top: 10px; border-radius: 4px; background: #fff; }
+  .small { display: block; margin-top: 6px; font-size: 13px; color: #505b69; }
+  .error { color: #a61b1b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Tutor</h1>
+  <form id="uploadForm">
+    <input type="file" id="file" accept="application/pdf" aria-label="Chapter PDF">
+    <button id="uploadBtn">Upload</button>
+    <span id="status" role="status">Upload a chapter PDF to start.</span>
+  </form>
+  <div id="log" aria-live="polite"></div>
+  <form id="chatForm">
+    <input id="question" placeholder="Ask about the chapter" maxlength="500" autocomplete="off" aria-label="Question" disabled>
+    <button id="sendBtn" disabled>Send</button>
+  </form>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let topicId = null;
+
+// Model output is untrusted, so text always goes in through textContent, never innerHTML.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+function addMessage(who, text) {
+  const node = el('div', 'msg ' + who, text);
+  $('log').append(node);
+  node.scrollIntoView({ block: 'end' });
+  return node;
+}
+function setStatus(text, isError = false) {
+  $('status').textContent = text;
+  $('status').className = isError ? 'error' : '';
+}
+function setChat(enabled) {
+  $('question').disabled = $('sendBtn').disabled = !enabled;
+}
+
+// Calls the API and turns every kind of failure into one readable message.
+async function api(url, options) {
+  let response;
+  try { response = await fetch(url, options); }
+  catch { throw new Error('Cannot reach the server. Is it running?'); }
+  const data = await response.json().catch(() => ({}));
+  if (response.ok) return data;
+  const detail = Array.isArray(data.detail) ? data.detail[0].msg : data.detail;
+  throw new Error(detail || 'Server error ' + response.status);
+}
+
+$('uploadForm').onsubmit = async event => {
+  event.preventDefault();
+  const file = $('file').files[0];
+  if (!file) return setStatus('Choose a PDF first.', true);
+  $('uploadBtn').disabled = true;
+  setChat(false);
+  setStatus('Reading the chapter. This can take a minute.');
+  const body = new FormData();
+  body.append('file', file);
+  try {
+    const topic = await api('/upload', { method: 'POST', body });
+    topicId = topic.topicId;
+    $('log').replaceChildren();
+    setStatus(`Ready: ${file.name}, ${topic.pages} pages, ${topic.chunks} chunks, ${topic.images} diagrams`);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+  $('uploadBtn').disabled = false;
+  setChat(topicId !== null);
+};
+
+$('chatForm').onsubmit = async event => {
+  event.preventDefault();
+  const question = $('question').value.trim();
+  if (!question) return;
+  $('question').value = '';
+  setChat(false);
+  addMessage('you', question);
+  const bubble = addMessage('tutor', 'Thinking...');
+  try {
+    const reply = await api('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topicId, question })
+    });
+    bubble.textContent = reply.answer;
+    if (reply.image) {
+      const img = document.createElement('img');
+      const caption = (reply.image.supplied ? '' : reply.image.label + ': ') + reply.image.title;
+      img.alt = caption;
+      img.onload = () => bubble.scrollIntoView({ block: 'end' });
+      img.src = reply.image.url;
+      bubble.append(img, el('span', 'small', caption));
+    }
+    const pages = [...new Set(reply.sources.flatMap(s => s.pages))].sort((a, b) => a - b);
+    if (pages.length) bubble.append(el('span', 'small', 'From page ' + pages.join(', ')));
+  } catch (error) {
+    bubble.textContent = error.message;
+    bubble.classList.add('error');
+  }
+  bubble.scrollIntoView({ block: 'end' });
+  setChat(true);
+  $('question').focus();
+};
+</script>
+</body>
+</html>

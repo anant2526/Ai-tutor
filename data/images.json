@@ -1,0 +1,50 @@
+[
+  {
+    "id": "img_001",
+    "filename": "SchoolBellVibration.png",
+    "title": "School Bell Vibration",
+    "topic": "school bell",
+    "keywords": ["school bell", "bell"],
+    "description": "When a school bell is struck by a hammer, the metal of the bell starts vibrating. The vibrating bell makes the air around it vibrate, and sound waves spread out from it in all directions."
+  },
+  {
+    "id": "img_002",
+    "filename": "VibrationOfRubberBand.png",
+    "title": "Stretched Rubber Band",
+    "topic": "rubber band",
+    "keywords": ["rubber band"],
+    "description": "When a stretched rubber band is plucked, it moves back and forth quickly. This vibration produces sound."
+  },
+  {
+    "id": "img_003",
+    "filename": "VocalCordsDiagram.png",
+    "title": "Vocal Cords",
+    "topic": "vocal cords",
+    "keywords": ["vocal cords", "voice"],
+    "description": "Air from the lungs passes between the vocal cords and makes them vibrate. The vibrating vocal cords produce the human voice."
+  },
+  {
+    "id": "img_004",
+    "filename": "MusicalInstrumentsVibrationChart.png",
+    "title": "Musical Instruments: What Vibrates",
+    "topic": "musical instruments",
+    "keywords": ["musical instruments", "sitar", "flute", "drum"],
+    "description": "Different parts vibrate in different musical instruments. In a sitar the strings vibrate, in a flute the air inside vibrates, and in a drum the stretched membrane vibrates."
+  },
+  {
+    "id": "img_005",
+    "filename": "CompressionAndRefraction.png",
+    "title": "Compression and Rarefaction",
+    "topic": "rarefaction",
+    "keywords": ["compression", "rarefaction"],
+    "description": "A vibrating tuning fork sends a sound wave through the air as a series of compressions, where the pressure is high, and rarefactions, where the pressure is low."
+  },
+  {
+    "id": "img_006",
+    "filename": "ReflectionOfSound.png",
+    "title": "Reflection of Sound",
+    "topic": "reflection of sound",
+    "keywords": ["echo", "law of reflection", "laws of reflection", "angle of incidence", "angle of reflection"],
+    "description": "The sound of a stopwatch travels through one tube, reflects from a hard board and reaches the ear through a second tube. The angle of incidence is equal to the angle of reflection. An echo is also heard because of reflected sound."
+  }
+]
