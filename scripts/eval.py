@@ -23,12 +23,14 @@ answer_ok = image_ok = image_total = 0
 for g in golden:
     question = rag.clean_question(g["q"])
     diagram = images.supplied_match(question, items, image_vectors)
-    r = rag.answer(question, chunks, vectors, diagram)
+    asked = rag.wants_diagram(g["q"])
+    diagram = diagram or images.caption_match(question, items, asked)
+    r = rag.answer(question, chunks, vectors, diagram, asked=asked)
     image = score = None
     if r["grounded"] and diagram:
         image = diagram
     elif r["grounded"]:
-        image, score = images.pick_image(question, r["answer"], items, image_vectors, r["topic_chunks"])
+        image, score = images.pick_image(question, r["answer"], items, image_vectors, r["topic_chunks"], asked)
     label = None
     if image:  # supplied diagrams are checked by id, figures from the PDF by number
         label = image["id"] if image.get("supplied") else image["label"]

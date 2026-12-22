@@ -116,17 +116,22 @@ def status(topic_id: str):
 def chat(body: ChatIn):
     topic = get_topic(body.topicId)
     question = rag.clean_question(body.question)
+    asked = rag.wants_diagram(body.question)
     # A diagram named in the question comes first. Otherwise look at the PDF's own figures.
     diagram = images.supplied_match(question, topic["images"], topic["image_vectors"])
-    result = rag.answer(question, topic["chunks"], topic["vectors"], diagram, topic["index"])
+    if diagram is None:
+        diagram = images.caption_match(question, topic["images"], asked)
+    result = rag.answer(question, topic["chunks"], topic["vectors"], diagram, topic["index"], asked)
 
     image = score = None  # a refusal never gets a picture
     if result["grounded"] and diagram:
         image = diagram
     elif result["grounded"]:
         image, score = images.pick_image(
-            question, result["answer"], topic["images"], topic["image_vectors"], result["topic_chunks"])
+            question, result["answer"], topic["images"], topic["image_vectors"], result["topic_chunks"], asked)
 
+    if asked and result["grounded"] and image is None:
+        result["answer"] += "\n\nThis PDF has no diagram for this topic."
     return {
         "answer": result["answer"],
         "image": with_url(body.topicId, image) if image else None,

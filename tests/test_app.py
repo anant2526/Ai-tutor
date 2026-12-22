@@ -384,3 +384,53 @@ def test_summary_does_not_swallow_the_next_chapter():
     body = "\n".join(f"Line {n} of this page says that sound needs a medium to travel." for n in range(6))
     pages = [{"page": 1, "text": f"Summary\n{body}"}] + [{"page": n, "text": body.replace("Line", f"P{n}")} for n in range(2, 7)]
     assert chunker.chunk_pages(pages)[-1]["section"] == "Introduction"
+
+
+@pytest.mark.parametrize("asked,topic", [
+    ("i need diagrams for Production of Sound", "Production of Sound"),
+    ("diagram of human ear", "human ear"),
+    ("plant cell diagram", "plant cell"),
+    ("Explain the free body diagram", "Explain the free body diagram"),
+])
+def test_more_ways_to_ask_for_a_diagram(asked, topic):
+    assert rag.clean_question(asked) == topic
+
+
+def test_only_the_word_diagrams_asks_for_a_topic():
+    assert guards.check_question("diagrams ?") == "which_diagram"
+
+
+def test_figure_in_the_margin_is_found_without_the_paragraph():
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    for row in range(12):
+        page.insert_text((40, 100 + row * 14), "This paragraph is printed at the left of the picture.")
+    page.draw_rect(pymupdf.Rect(400, 100, 520, 200), color=(1, 0, 0))
+    page.insert_text((400, 216), "Fig. 1.2: Vibrating rubber", fontname="tiit", fontsize=9)
+    page.insert_text((400, 227), "band produces sound", fontname="tiit", fontsize=9)
+    found = figures.extract_figures(doc.tobytes(), [])
+    assert [f["title"] for f in found] == ["Vibrating rubber band produces sound"]
+    assert pymupdf.Pixmap(found[0]["png"]).width < 330  # only the picture, not the text beside it
+
+
+def test_answers_do_not_mention_the_instructions():
+    raw = ("Here is a one-sentence answer to the question.\n\nSound is produced by vibrating objects.\n\n"
+           "Here are the main points from the CONTEXT that explain how sound is produced:\n\n1. Strings vibrate.")
+    assert guards.tidy(raw) == "Sound is produced by vibrating objects.\n\n1. Strings vibrate."
+
+
+def test_asking_for_a_missing_diagram_is_answered_honestly(client, monkeypatch):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for n in range(8):
+        page.insert_text((40, 100 + n * 20), "Plants make food from sunlight using green leaves.")
+    topic = upload(client, doc.tobytes()).json()["topicId"]
+    r = ask(client, topic, "show me a diagram of plants making food").json()
+    assert r["image"] is None and "no diagram for this topic" in r["answer"]
+
+
+def test_caption_match_direction():
+    items = [{"title": "Reflection of sound"}, {"title": "A schematic diagram of human ear"}]
+    assert images.caption_match("human ear", items) is items[1]
+    assert images.caption_match("uses of multiple reflection of sound", items) is None
+    assert images.caption_match("sound", items, asked=False) is None

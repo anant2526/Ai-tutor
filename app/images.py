@@ -14,6 +14,7 @@ import re
 import numpy as np
 
 from . import config as C, llm
+from .search import words
 
 
 log = logging.getLogger("uvicorn.error")
@@ -45,6 +46,19 @@ def supplied_match(question, items, vectors):
     return items[max(named, key=lambda n: float(vectors[n] @ q))]
 
 
+def caption_match(question, items, asked=True):
+    """For 'diagram of human ear': the figure whose caption has every main word of the question.
+
+    Note the direction. The question must fit inside the caption, never the other way round:
+    'uses of multiple reflection of sound' must not match the caption 'Reflection of sound'.
+    """
+    wanted = set(words(question))
+    if len(wanted) < (1 if asked else 2):  # one word like 'sound' fits too many captions
+        return None
+    fits = [i for i in items if not i.get("supplied") and wanted <= set(words(i["title"]))]
+    return min(fits, key=lambda i: len(i["title"]), default=None)  # the shortest is the closest
+
+
 def in_topic(item: dict, topic_chunks: list[dict]) -> bool:
     """Does the section being explained refer to this figure?"""
     if not item["label"].startswith("Fig"):  # an image without a caption: compare pages instead
@@ -61,16 +75,21 @@ def keyword_hits(item: dict, text: str) -> int:
                for k in item["keywords"])
 
 
-def pick_image(question, answer, items, vectors, topic_chunks):
-    """The best figure from the PDF as (figure or None, best score)."""
+def pick_image(question, answer, items, vectors, topic_chunks, asked=False):
+    """The best figure from the PDF as (figure or None, best score).
+
+    asked: the student asked for a diagram, so any figure of this section is welcome.
+    """
     text = f"{question} {answer}"
     fits = [n for n, item in enumerate(items)
-            if not item.get("supplied") and in_topic(item, topic_chunks) and keyword_hits(item, text)]
+            if not item.get("supplied") and in_topic(item, topic_chunks) and (asked or keyword_hits(item, text))]
     if not fits:
         return None, None  # this topic has no diagram, so show none
     q, a = llm.embed(["search_query: " + question, "search_query: " + answer[:500]])
     scores = 0.6 * (vectors[fits] @ q) + 0.4 * (vectors[fits] @ a)
-    scores += [0.03 * min(keyword_hits(items[n], text), 3) for n in fits]  # a small tie-breaker
+    # Small bonuses for caption words. A word from the question itself counts more.
+    scores += [0.03 * min(keyword_hits(items[n], text), 3)
+               + 0.05 * min(keyword_hits(items[n], question), 2) for n in fits]
     best = int(np.argmax(scores))
     score = round(float(scores[best]), 3)
-    return (items[fits[best]] if score >= C.IMG_MIN_SIM else None), score
+    return (items[fits[best]] if asked or score >= C.IMG_MIN_SIM else None), score

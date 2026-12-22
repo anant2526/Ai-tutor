@@ -21,6 +21,7 @@ REPLIES = {
                 "diagram when there is one for the topic.",
     "needs_topic": "I can't remember earlier messages, so please name the topic. For example: "
                    "\"Explain echo in simple words\".",
+    "which_diagram": "Which topic would you like a diagram for? For example: \"Diagram of a plant cell\".",
     "unclear": "I didn't understand that. Please type a full question about the chapter.",
     "invented_number": "I'm not sure my answer matches the chapter, so I won't guess. Please ask about "
                        "one specific part of the topic.",
@@ -47,6 +48,7 @@ QUESTION_RULES = [(reason, re.compile(pattern, re.I)) for reason, pattern in [
     ("greeting", r"^\W*(hi+|hello+|hey+|namaste|good (morning|afternoon|evening))( (there|sir|tutor|ai|bot))*\W*$"),
     ("thanks", r"^\W*(ok(ay)?|great|nice|cool)?\W*(thanks?( you)?|thank u|ty)( (so|very) much| a lot)?\W*$"),
     ("about_me", r"^\W*(who|what) are you\W*$|\bwhat can you do\b|\byour name\b"),
+    ("which_diagram", r"^\W*((please|show|give|draw|need|want|i|me|some|a|the|any|all) )*(diagram|image|picture|figure)s?\W*$"),
     ("needs_topic", rf"^\W*((please|can you|could you) )*(explain|repeat|tell|describe|elaborate|simplify|say)( {_TOPICLESS})*\W*$"),
 ]]
 
@@ -72,6 +74,14 @@ def off_topic_reply(sections) -> str:
         return REFUSAL
     a, b, c = topics[0], topics[len(topics) // 2], topics[-1]
     return f"{REFUSAL} You can ask about topics such as: {a}, {b} or {c}."
+
+
+def tidy(answer: str) -> str:
+    """Small models sometimes talk about their instructions. Remove that, keep the answer."""
+    answer = re.sub(r"^\W*here (is|are|'s)\b[^\n]{0,120}?\b(answer|points?|explanation|summary)\b[^\n]{0,80}[.:]\s*$",
+                    "", answer, flags=re.I | re.M)
+    answer = re.sub(r"\b(the )?(provided |given )?CONTEXT\b", "the chapter", answer)
+    return re.sub(r"\n{3,}", "\n\n", answer).strip()
 
 
 def is_refusal(answer: str) -> bool:

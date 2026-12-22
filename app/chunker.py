@@ -7,7 +7,7 @@ from . import config as C
 SENTENCE = re.compile(r"(?<!Fig\.)(?<!Eq\.)(?<=[.!?])\s+(?=[A-Z0-9(])")
 HEADING = re.compile(r"^\d{1,2}\.\d{1,2}(\.\d{1,2})?\s+[A-Z].{2,80}$")  # '11.2 Propagation of Sound'
 SUMMARY = re.compile(r"^((what you have )?learnt|summary|key points)$", re.I)
-EXERCISES = re.compile(r"^(exercises?|review questions)$", re.I)  # questions without answers
+EXERCISES = re.compile(r"^(exercises?|review questions|revise,? reflect,? refine)$", re.I)  # questions without answers
 QUESTION_BOX = re.compile(r"^(Q\s*)?(Q?uestions?|In-?text questions?)$", re.I)
 END_PAGES = 3   # a summary or exercise part never runs longer than this
 MIN_WORDS = 15  # anything shorter is not worth storing

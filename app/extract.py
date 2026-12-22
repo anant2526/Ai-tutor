@@ -1,5 +1,6 @@
 """PDF -> clean text, page by page, in the order a person would read it."""
 import re
+from collections import Counter
 
 import pymupdf
 
@@ -32,6 +33,26 @@ def text_blocks(page) -> list[dict]:
     return page.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]
 
 
+def styled_lines(blocks) -> list[dict]:
+    """Every line as {"text", "box", "font", "size"}."""
+    result = []
+    for block in blocks:
+        for line in block.get("lines", []):
+            text = " ".join("".join(s["text"] for s in line["spans"]).split())
+            if text:
+                main = max(line["spans"], key=lambda s: len(s["text"]))
+                result.append({"text": text, "box": line["bbox"], "font": main["font"], "size": round(main["size"], 1)})
+    return result
+
+
+def body_style(lines) -> tuple:
+    """The (font, size) that most letters on the page use: normal paragraph text."""
+    letters = Counter()
+    for line in lines:
+        letters[line["font"], line["size"]] += len(line["text"])
+    return letters.most_common(1)[0][0] if letters else ("", 0)
+
+
 def has_two_columns(page, blocks) -> bool:
     """In a one-column page, most long lines cross the middle of the page."""
     middle = page.rect.width / 2
@@ -45,6 +66,16 @@ def _pieces(page, blocks) -> list[tuple]:
     """Every useful piece of text as (column, y, x, text)."""
     width, height = page.rect.width, page.rect.height
     two_columns = has_two_columns(page, blocks)
+    lines = styled_lines(blocks)
+    style = body_style(lines)
+    body = [line["box"] for line in lines if (line["font"], line["size"]) == style and len(line["text"].split()) >= 3]
+
+    def in_margin(box, size):
+        """Small print next to a paragraph, such as a caption or a side note. It is read after the
+        main text, so it does not cut sentences in half."""
+        return not two_columns and size < style[1] - 0.3 and any(
+            b[1] < box[3] and b[3] > box[1] and (b[2] <= box[0] + 2 or b[0] >= box[2] - 2) for b in body)
+
     pieces = []
     for block in blocks:
         for line in block.get("lines", []):
@@ -58,12 +89,15 @@ def _pieces(page, blocks) -> list[tuple]:
             if any(t == text and abs(px - x) < 3 and abs(py - y) < 3 for _, py, px, t in pieces):
                 continue  # same words on the same spot = bold effect, not new text
             # Text starting in the left half, including a full-width title, counts as left.
-            pieces.append((1 if two_columns and x >= width / 2 - 20 else 0, y, x, text))
+            size = max(line["spans"], key=lambda s: len(s["text"]))["size"]
+            right = two_columns and x >= width / 2 - 20
+            pieces.append((1 if right or in_margin(line["bbox"], size) else 0, y, x, text))
     return pieces
 
 
 def page_lines(page, blocks) -> list[str]:
-    """Reading order: the whole left column from top to bottom, then the right column."""
+    """Reading order: the left column (or main text) from top to bottom, then the right column
+    (or margin notes)."""
     rows = []  # each row is [column, y, [(x, text), ...]]
     for column, y, x, text in sorted(_pieces(page, blocks)):
         if rows and rows[-1][0] == column and y - rows[-1][1] < 3:
