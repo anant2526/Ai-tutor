@@ -55,7 +55,7 @@ Reading time on a 2-core test machine, before embedding:
 | 126 pages (the Sound chapter 9 times) | 41 s | 8 s |
 | *Pro Git*, 500 pages | 25 s, 12 figures found | 5 s, 155 figures found |
 
-If embedding is slow, try `EMBED_BATCH=64`. Uploads are limited to `MAX_PDF_MB=100`.
+If embedding is slow, try `EMBED_BATCH=64`. Uploads are limited to 500 MB, so one huge file cannot fill the disk. Change it with `MAX_PDF_MB`.
 
 ## 3. Image retrieval
 

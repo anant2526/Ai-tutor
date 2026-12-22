@@ -22,7 +22,7 @@ MIN_SIM = float(os.getenv("MIN_SIM", "0.45"))          # best chunk below this =
 IMG_MIN_SIM = float(os.getenv("IMG_MIN_SIM", "0.40"))  # best image below this => no image
 
 # Limits and folders
-MAX_PDF_MB = int(os.getenv("MAX_PDF_MB", "100"))
+MAX_PDF_MB = int(os.getenv("MAX_PDF_MB", "500"))
 DATA_DIR = Path(os.getenv("DATA_DIR", ROOT / "data"))
 STATIC_DIR = ROOT / "static"
 IMAGE_DIR = STATIC_DIR / "images"          # the diagrams supplied with the assignment
