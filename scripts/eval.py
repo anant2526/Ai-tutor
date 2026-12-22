@@ -36,7 +36,7 @@ for g in golden:
         label = image["id"] if image.get("supplied") else image["label"]
 
     if g.get("expect_refusal"):
-        good = not r["grounded"]
+        good = not r["grounded"] and r["reason"] == g.get("expect_reason", r["reason"])
     else:  # must be answered AND contain at least one expected word
         good = r["grounded"] and any(w.lower() in r["answer"].lower() for w in g["expect_words"])
     answer_ok += good

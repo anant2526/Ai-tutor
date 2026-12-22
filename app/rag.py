@@ -45,7 +45,7 @@ def embed_chunks(chunks: list[dict]) -> np.ndarray:
 
 
 GENERIC = set("a an and are about be can define describe detail do does explain for from give how in is "
-              "it its me my of on please tell the this to topic what why with you".split())
+              "it its me my of on please tell the this to topic what why with work works you".split())
 
 
 def _words(text: str) -> set[str]:
@@ -82,14 +82,29 @@ def retrieve(question, chunks, vectors) -> tuple[list[tuple[int, float]], str]:
     return [(i, float(sims[i])) for i in ranked[: C.TOP_K]], section
 
 
+def shares_a_word(question: str, chunks: list[dict]) -> bool:
+    """Is any main word of the question in the chapter? 'Vibrates' also matches 'vibrating'."""
+    book = _words(" ".join(c["section"] + " " + c["text"] for c in chunks))
+    starts = {w[:6] for w in book if len(w) >= 6}
+    return any(w in book or (len(w) >= 6 and w[:6] in starts) for w in _words(question))
+
+
 def answer(question: str, chunks: list[dict], vectors: np.ndarray, diagram=None) -> dict:
+    blocked = guards.check_question(question)
+    if blocked:  # a fixed reply, without searching or calling the LLM
+        return {"answer": guards.REPLIES[blocked], "grounded": False, "reason": blocked,
+                "sources": [], "top_score": 0.0}
+
     hits, section = retrieve(question, chunks, vectors)
     top_score = max(score for _, score in hits)
 
     def refuse(reason):
-        return {"answer": guards.REFUSAL, "grounded": False, "reason": reason,
+        reply = guards.REPLIES.get(reason) or guards.off_topic_reply(c["section"] for c in chunks)
+        return {"answer": reply, "grounded": False, "reason": reason,
                 "sources": [], "top_score": top_score}
 
+    if not diagram and not shares_a_word(question, chunks):  # 'Who won the cricket world cup?'
+        return refuse("off_topic")
     if top_score < C.MIN_SIM:  # nothing relevant, so do not even call the LLM
         return refuse("low_score")
 
