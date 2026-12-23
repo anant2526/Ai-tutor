@@ -4,160 +4,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Tutor</title>
-<style>
-  * { box-sizing: border-box; }
-  body { font: 16px/1.5 system-ui, sans-serif; color: #1c2430; background: #f5f6f8; margin: 0; }
-  main { max-width: 760px; height: 100dvh; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-  h1 { font-size: 22px; margin: 0; }
-  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  input[type=file] { max-width: 100%; }
-  #question { flex: 1; min-width: 0; padding: 10px 12px; font: inherit; border: 1px solid #aab2bd; border-radius: 8px; }
-  button { padding: 10px 16px; font: inherit; color: #fff; background: #1f5fbf; border: 0; border-radius: 8px; cursor: pointer; }
-  button:disabled, #question:disabled { opacity: .5; cursor: not-allowed; }
-  #status { flex-basis: 100%; color: #505b69; font-size: 14px; min-height: 21px; }
-  #progress { flex-basis: 100%; height: 8px; accent-color: #1f5fbf; }
-  #log { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; background: #fff; border: 1px solid #d8dde3; border-radius: 8px; padding: 12px; }
-  .msg { max-width: 85%; width: fit-content; padding: 10px 12px; margin-bottom: 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .you { margin-left: auto; background: #dce9fb; }
-  .tutor { background: #eff1f4; }
-  .msg img { display: block; max-width: 100%; max-height: 300px; margin-top: 10px; border-radius: 4px; background: #fff; }
-  .small { display: block; margin-top: 6px; font-size: 13px; color: #505b69; }
-  .error { color: #a61b1b; }
-</style>
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<main>
-  <h1>AI Tutor</h1>
-  <form id="uploadForm">
-    <input type="file" id="file" accept="application/pdf" aria-label="Chapter PDF">
-    <button id="uploadBtn">Upload</button>
-    <progress id="progress" max="100" value="0" aria-label="Reading the PDF" hidden></progress>
-    <span id="status" role="status">Upload a PDF to start.</span>
-  </form>
-  <div id="log" aria-live="polite"></div>
-  <form id="chatForm">
-    <input id="question" placeholder="Ask about the chapter" maxlength="500" autocomplete="off" aria-label="Question" disabled>
-    <button id="sendBtn" disabled>Send</button>
-  </form>
-</main>
-<script>
-const $ = id => document.getElementById(id);
-let topicId = null;
+<!-- An Indian school practical book: writing on the ruled page, diagrams on the blank page. -->
+<div class="book" id="book" data-state="empty">
 
-// Model output is untrusted, so text always goes in through textContent, never innerHTML.
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  return node;
-}
-function addMessage(who, text) {
-  const node = el('div', 'msg ' + who, text);
-  $('log').append(node);
-  node.scrollIntoView({ block: 'end' });
-  return node;
-}
-function setStatus(text, isError = false) {
-  $('status').textContent = text;
-  $('status').className = isError ? 'error' : '';
-}
-function showProgress(stage, percent) {
-  setStatus(`${stage}... ${percent}%`);
-  $('progress').hidden = false;
-  $('progress').value = percent;
-}
-function setChat(enabled) {
-  $('question').disabled = $('sendBtn').disabled = !enabled;
-}
+  <main class="page ruled">
+    <header class="label">
+      <h1>AI Tutor</h1>
+      <p id="status" role="status">Upload a chapter PDF to start.</p>
+      <progress id="progress" max="100" value="0" aria-label="Reading the PDF" hidden></progress>
+      <form id="uploadForm">
+        <label class="file" for="file"><span id="fileName">Choose a PDF</span></label>
+        <input type="file" id="file" accept="application/pdf">
+        <button id="uploadBtn">Upload</button>
+      </form>
+    </header>
 
-function ready(topic, name) {
-  topicId = topic.topicId;
-  setStatus(`Ready: ${name}, ${topic.pages} pages, ${topic.chunks} chunks, ${topic.images} diagrams`);
-}
+    <div id="log" aria-live="polite"></div>
 
-// Calls the API and turns every kind of failure into one readable message.
-async function api(url, options) {
-  let response;
-  try { response = await fetch(url, options); }
-  catch { throw new Error('Cannot reach the server. Is it running?'); }
-  const data = await response.json().catch(() => ({}));
-  if (response.ok) return data;
-  const detail = Array.isArray(data.detail) ? data.detail[0].msg : data.detail;
-  throw new Error(detail || 'Server error ' + response.status);
-}
+    <form id="chatForm">
+      <div id="topics"></div>
+      <div class="line">
+        <input id="question" placeholder="Write your question" maxlength="500" autocomplete="off" aria-label="Question" disabled>
+        <button id="sendBtn" disabled>Ask</button>
+      </div>
+    </form>
+  </main>
 
-$('uploadForm').onsubmit = async event => {
-  event.preventDefault();
-  const file = $('file').files[0];
-  if (!file) return setStatus('Choose a PDF first.', true);
-  $('uploadBtn').disabled = true;
-  setChat(false);
-  showProgress('Uploading', 0);
-  const body = new FormData();
-  body.append('file', file);
-  try {
-    let topic = await api('/upload?wait=false', { method: 'POST', body });
-    while (topic.status === 'processing') {
-      await new Promise(done => setTimeout(done, 700));
-      topic = await api('/status/' + topic.topicId);
-      if (topic.status === 'processing') showProgress(topic.stage, topic.percent);
-    }
-    if (topic.status === 'failed') throw new Error(topic.detail);
-    $('log').replaceChildren();
-    ready(topic, file.name);
-    try { localStorage.setItem('topic', JSON.stringify({ id: topicId, name: file.name })); } catch {}
-  } catch (error) {
-    setStatus(error.message, true);
-  }
-  $('progress').hidden = true;
-  $('uploadBtn').disabled = false;
-  setChat(topicId !== null);
-};
-
-$('chatForm').onsubmit = async event => {
-  event.preventDefault();
-  const question = $('question').value.trim();
-  if (!question) return;
-  $('question').value = '';
-  setChat(false);
-  addMessage('you', question);
-  const bubble = addMessage('tutor', 'Thinking...');
-  try {
-    const reply = await api('/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topicId, question })
-    });
-    bubble.textContent = reply.answer;
-    if (reply.image) {
-      const img = document.createElement('img');
-      const caption = (reply.image.supplied ? '' : reply.image.label + ': ') + reply.image.title;
-      img.alt = caption;
-      img.onload = () => bubble.scrollIntoView({ block: 'end' });
-      img.src = reply.image.url;
-      bubble.append(img, el('span', 'small', caption));
-    }
-    const pages = [...new Set(reply.sources.flatMap(s => s.pages))].sort((a, b) => a - b);
-    if (pages.length) bubble.append(el('span', 'small', 'From page ' + pages.join(', ')));
-  } catch (error) {
-    bubble.textContent = error.message;
-    bubble.classList.add('error');
-  }
-  bubble.scrollIntoView({ block: 'end' });
-  setChat(true);
-  $('question').focus();
-};
-
-// After a page refresh or a server restart, continue with the last chapter if it is still saved.
-(async () => {
-  try {
-    const last = JSON.parse(localStorage.getItem('topic'));
-    const topic = await api('/status/' + last.id);
-    if (topic.status !== 'ready' || topicId || $('uploadBtn').disabled) return;
-    ready(topic, last.name);
-    setChat(true);
-  } catch {}
-})();
-</script>
+  <aside class="page plain" aria-label="Diagrams">
+    <figure id="plate" hidden>
+      <div class="frame"><img id="plateImg" alt=""></div>
+      <figcaption><b id="plateLabel"></b> <span id="plateTitle"></span></figcaption>
+    </figure>
+    <p id="plateEmpty">Diagrams for your answers are drawn on this page.</p>
+    <div id="strip" aria-label="Earlier diagrams"></div>
+  </aside>
+</div>
+<script src="/static/app.js"></script>
 </body>
 </html>

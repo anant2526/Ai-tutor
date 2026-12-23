@@ -1,0 +1,165 @@
+/* Fonts are stored in static/fonts, so the page looks right without internet. All are OFL licensed. */
+@font-face { font-family: Kalam; src: url(fonts/kalam-latin-400-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Eczar; font-weight: 600; src: url(fonts/eczar-latin-600-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Mukta; font-weight: 400; src: url(fonts/mukta-latin-400-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Mukta; font-weight: 600; src: url(fonts/mukta-latin-600-normal.woff2) format("woff2"); font-display: swap; }
+
+:root {
+  --desk: #1d4a40;
+  --desk-dark: #143830;
+  --paper: #fbfcfe;
+  --rule: #cfe0f1;
+  --margin: #ec9aa6;
+  --text: #1b2333;
+  --muted: #56627a;
+  --blue-ink: #1c3f9f;   /* the student */
+  --red-ink: #bb2a2a;    /* the teacher */
+  --row: 32px;           /* one ruled line; every height on the page is a multiple of it */
+  --gutter: 72px;        /* left of the pink margin line */
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; color: var(--text); font: 18px/var(--row) Mukta, sans-serif;
+  background: var(--desk) repeating-linear-gradient(92deg, transparent 0 46px, rgb(0 0 0 / .05) 46px 47px, transparent 47px 118px, rgb(255 255 255 / .025) 118px 120px);
+}
+button, input { font: inherit; }
+:focus-visible { outline: 3px solid #f2b632; outline-offset: 2px; }
+
+/* ---- the open book ---- */
+.book {
+  height: 100dvh; max-width: 1500px; margin: 0 auto; padding: 24px 28px;
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  filter: drop-shadow(0 14px 22px rgb(0 0 0 / .35));
+}
+.page { position: relative; min-height: 0; background-color: var(--paper); display: flex; flex-direction: column; }
+.ruled { border-radius: 10px 0 0 10px; overflow: hidden; }
+.book[data-state=empty] .ruled { background-image: linear-gradient(transparent calc(100% - 1px), var(--rule) 0); background-size: 100% var(--row); }
+.ruled::before { content: ""; position: absolute; inset: 0 auto 0 var(--gutter); width: 2px; background: var(--margin); z-index: 1; }
+.plain { border-radius: 0 10px 10px 0; padding: 40px 40px 24px; }
+/* the fold in the middle */
+.ruled::after, .plain::before { content: ""; position: absolute; top: 0; bottom: 0; width: 44px; pointer-events: none; z-index: 2; }
+.ruled::after { right: 0; background: linear-gradient(90deg, transparent, rgb(30 45 80 / .13)); }
+.plain::before { left: 0; background: linear-gradient(270deg, transparent, rgb(30 45 80 / .2)); }
+
+/* ---- the name label on top ---- */
+.label {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 24px;
+  padding: 14px 52px 10px calc(var(--gutter) + 20px); border-bottom: 2px solid var(--margin);
+}
+h1 { margin: 0; font: 600 34px/40px Eczar, serif; color: var(--red-ink); white-space: nowrap; }
+#uploadForm { grid-column: 2; grid-row: 1; }
+#status { grid-column: 1 / -1; margin: 0; font-size: 16px; line-height: 22px; color: var(--muted); overflow-wrap: anywhere; }
+#status.error { color: var(--red-ink); font-weight: 600; }
+#uploadForm { display: flex; gap: 10px; }
+#file { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.file, button {
+  min-height: 42px; padding: 4px 18px; border-radius: 6px; cursor: pointer; font-weight: 600; white-space: nowrap;
+  transition: background-color .15s, color .15s;
+}
+.file { border: 2px solid var(--blue-ink); color: var(--blue-ink); max-width: 210px; overflow: hidden; text-overflow: ellipsis; line-height: 30px; }
+.file:hover { background: #e8eefb; }
+#file:focus-visible + button, .file:has(+ #file:focus-visible) { outline: 3px solid #f2b632; outline-offset: 2px; }
+button { border: 0; background: var(--blue-ink); color: #fff; }
+button:hover:not(:disabled) { background: #142f7c; }
+button:disabled { background: #dbe2ee; color: #5f6b82; cursor: not-allowed; }
+#progress { grid-column: 1 / -1; appearance: none; width: 100%; height: 8px; margin-top: 12px; border: 0; border-radius: 4px; overflow: hidden; background: #dfe8f3; }
+#progress::-webkit-progress-bar { background: #dfe8f3; }
+#progress::-webkit-progress-value { background: var(--red-ink); transition: width .4s; }
+#progress::-moz-progress-bar { background: var(--red-ink); }
+
+/* before the first upload the label is a big sticker in the middle of the page */
+.book[data-state=empty] .label {
+  margin: auto 60px auto calc(var(--gutter) + 40px); padding: 36px 40px 40px; display: block; background: #fff;
+  border: 3px double var(--blue-ink); border-radius: 4px; box-shadow: 0 2px 0 rgb(28 63 159 / .12); position: relative; z-index: 3;
+}
+.book[data-state=empty] h1 { font-size: 64px; line-height: 72px; }
+.book[data-state=empty] #status { font-size: 20px; line-height: 30px; margin: 8px 0 24px; }
+.book[data-state=empty] .file { flex: 1; max-width: none; border-style: dashed; padding-block: 11px; }
+.book[data-state=empty] #uploadBtn { min-height: 56px; padding-inline: 28px; }
+.book[data-state=empty] #progress { margin: 0 0 20px; }
+.book[data-state=empty] :is(#log, #chatForm) { display: none; }
+.dragging .file { background: #e8eefb; }
+
+/* ---- the conversation ---- */
+#log {
+  flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #b9c8dc transparent;
+  padding: var(--row) 52px var(--row) 0;
+  /* the ruled lines scroll together with the writing */
+  background: linear-gradient(transparent calc(100% - 1px), var(--rule) 0) 0 -4px / 100% var(--row) local;
+}
+.msg { position: relative; padding-left: calc(var(--gutter) + 20px); margin-bottom: var(--row); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 78ch; }
+.msg::before { position: absolute; left: 0; width: var(--gutter); text-align: center; font: 600 21px/var(--row) Eczar, serif; }
+.you { font: 23px/var(--row) Kalam, cursive; color: var(--blue-ink); margin-bottom: 0; }
+.you::before { content: "Q."; color: var(--blue-ink); }
+.tutor::before { content: "Ans."; color: var(--red-ink); }
+.tutor.error { color: var(--red-ink); }
+.thinking { color: var(--muted); }
+.thinking::after { content: ""; display: inline-block; width: 1.4em; text-align: left; animation: dots 1.2s steps(4) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+.fig {
+  display: flex; align-items: center; gap: 18px; width: 100%; height: calc(var(--row) * 4); margin: var(--row) 0 0; padding: 10px;
+  text-align: left; background: #fff; color: var(--text); border: 1.5px solid #9fb0c9; border-radius: 4px; white-space: normal; font-weight: 400;
+}
+.fig:hover:not(:disabled) { background: #f1f5fc; }
+.fig img { width: 42%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
+.fig span { flex: 1; font-size: 17px; line-height: 24px; }
+.fig b, #plateLabel { color: var(--red-ink); font-weight: 600; }
+.pages { display: block; color: var(--muted); font-size: 16px; }
+
+/* ---- writing a question ---- */
+#chatForm { padding: 12px 52px 20px calc(var(--gutter) + 20px); border-top: 2px solid var(--rule); background: var(--paper); }
+#topics { display: flex; flex-wrap: wrap; gap: 8px; }
+#topics:not(:empty) { margin-bottom: 12px; }
+#topics button { min-height: 36px; padding: 2px 14px; font-size: 16px; font-weight: 400; background: #fff6d8; color: #4a3a08; border: 1px solid #e3cd84; }
+#topics button:hover:not(:disabled) { background: #ffedb0; }
+.line { display: flex; gap: 14px; align-items: end; }
+#question { flex: 1; min-width: 0; height: 48px; padding: 8px 2px 0; font: 23px/36px Kalam, cursive; color: var(--blue-ink); background: none; border: 0; border-bottom: 2px solid var(--blue-ink); border-radius: 0; }
+#question::placeholder { color: #6a7690; }
+#question:focus { outline: 0; border-bottom-width: 3px; }
+#question:disabled { border-color: #b9c4d8; }
+#sendBtn { min-height: 46px; padding-inline: 26px; }
+
+/* ---- the diagram page ---- */
+#plate { margin: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+.frame { flex: 0 1 auto; min-height: 0; display: flex; padding: 18px; border: 2px solid #46526b; outline: 1px solid #46526b; outline-offset: 4px; background: #fff; }
+.frame img { width: 100%; min-height: 0; max-height: 58dvh; object-fit: contain; }
+#plate.new .frame { animation: place .45s cubic-bezier(.2, .8, .3, 1); }
+@keyframes place { from { opacity: 0; transform: translateY(14px) rotate(-.6deg); } }
+figcaption { font-size: 20px; line-height: 28px; text-align: center; text-wrap: balance; }
+#plateEmpty { margin: auto; max-width: 17em; text-align: center; font: 24px/34px Kalam, cursive; color: #6a7690; }
+#strip { display: flex; gap: 10px; overflow-x: auto; padding: 20px 4px 4px; }
+#strip:empty { display: none; }
+#strip button { flex: 0 0 84px; height: 64px; min-height: 0; padding: 5px; background: #fff; border: 1.5px solid #b4c0d4; }
+#strip button:hover:not(:disabled) { background: #f1f5fc; }
+#strip button[aria-pressed=true] { border: 3px solid var(--red-ink); padding: 3.5px; }
+#strip img { width: 100%; height: 100%; object-fit: contain; }
+
+/* ---- phones and narrow windows: one page, diagrams stay inside the answers ---- */
+@media (max-width: 960px) {
+  :root { --gutter: 46px; }
+  .book { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .plain, .ruled::after { display: none; }
+  .ruled { border-radius: 0; }
+  .label { padding: 10px 16px 8px; column-gap: 14px; }
+  h1 { font-size: 26px; line-height: 30px; }
+  #status { font-size: 14px; line-height: 18px; }
+  .file, button { padding-inline: 11px; font-size: 16px; }
+  .file { max-width: 40vw; }
+  .book[data-state=empty] .file { text-align: center; }
+  .book[data-state=empty] .label { margin: auto 16px auto calc(var(--gutter) + 12px); padding: 24px 18px; }
+  .book[data-state=empty] h1 { font-size: 46px; line-height: 54px; }
+  .book[data-state=empty] #uploadForm { flex-direction: column; }
+  .label, #chatForm { position: relative; z-index: 2; background: var(--paper); }
+  #log { padding-right: 16px; }
+  .msg { padding-left: calc(var(--gutter) + 12px); }
+  .msg::before { font-size: 17px; }
+  .fig { flex-direction: column; height: calc(var(--row) * 9); gap: 8px; pointer-events: none; }
+  .fig img { width: 100%; flex: 1; min-height: 0; }
+  .fig span { flex: none; text-align: center; font-size: 15px; line-height: 20px; }
+  #chatForm { padding: 10px 16px 14px; }
+  #topics { flex-wrap: nowrap; overflow-x: auto; }
+  #topics button { flex: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .thinking::after { content: "..."; } }

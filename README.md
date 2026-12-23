@@ -22,7 +22,16 @@ python -m uvicorn app.main:app --reload
 
 Get `Sound.pdf` from the Drive folder linked in the assignment and put it in this folder (the scripts below use it too). Open http://127.0.0.1:8000, upload it and ask a question. The first answer is slow while the model loads. API docs are at http://127.0.0.1:8000/docs.
 
-To test the page without Ollama, set `FAKE_MODELS=1` and `MIN_SIM=0.1` before starting. Answers are then only copied chapter text.
+To try the page without Ollama, set `FAKE_MODELS=1`, `MIN_SIM=0.05` and `IMG_MIN_SIM=0.1` before starting. Answers are then sentences copied from the PDF, and the page says "Offline mode".
+
+**The page** (`static/`, plain HTML, CSS and JavaScript) is designed like a school practical book: questions and answers on the ruled page, and the current diagram large on the blank page. On a phone the diagrams stay inside the answers. Fonts are included, so it also works without internet.
+
+**Record a demo video** of the running app, with your own model's answers:
+
+```bash
+pip install playwright imageio-ffmpeg && python -m playwright install chromium
+python -m scripts.record_demo Sound.pdf      # writes demo.mp4
+```
 
 ## 2. RAG pipeline
 

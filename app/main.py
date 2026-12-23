@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
-from . import config as C, images, jobs, rag, store
+from . import config as C, guards, images, jobs, rag, store
 
 app = FastAPI(title="AI Tutor")
 app.mount("/static", StaticFiles(directory=C.STATIC_DIR), name="static")
@@ -58,9 +58,16 @@ def home():
     return FileResponse(C.STATIC_DIR / "index.html")
 
 
+@app.get("/health")
+def health():
+    """Which model answers. The page shows a note when no real model is in use."""
+    return {"model": "none (offline mode)" if C.FAKE_MODELS else C.CHAT_MODEL, "offline": C.FAKE_MODELS}
+
+
 def summary(topic_id: str, topic: dict) -> dict:
     return {"topicId": topic_id, "status": "ready", "pages": topic["pages"],
-            "chunks": len(topic["chunks"]), "images": len(topic["images"])}
+            "chunks": len(topic["chunks"]), "images": len(topic["images"]),
+            "topics": guards.main_topics(c["section"] for c in topic["chunks"])}
 
 
 # Plain 'def' (not 'async def'): FastAPI runs it in a thread, so a slow upload

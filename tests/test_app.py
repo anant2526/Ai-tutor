@@ -453,3 +453,10 @@ def test_ordinary_science_questions_are_left_alone(question):
 ])
 def test_polite_diagram_requests(asked, topic):
     assert rag.clean_question(asked) == topic and rag.wants_diagram(asked)
+
+
+def test_offline_mode_copies_sentences_and_says_so(client):
+    topic = upload(client).json()["topicId"]
+    answer = ask(client, topic, "How does a school bell vibrate?").json()["answer"]
+    assert "A school bell vibrates when it is struck." in answer
+    assert client.get("/health").json()["offline"] is True

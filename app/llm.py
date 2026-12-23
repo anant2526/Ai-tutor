@@ -6,6 +6,7 @@ import httpx
 import numpy as np
 
 from . import config as C
+from .search import words
 
 
 def _fake_embed(text: str) -> np.ndarray:
@@ -15,6 +16,18 @@ def _fake_embed(text: str) -> np.ndarray:
     for w in re.findall(r"[a-z]{4,}", text.lower()):
         v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 256] += 1.0
     return v
+
+
+def _copy_best_sentences(user: str) -> str:
+    """Offline stand-in for the LLM: the sentences of the context that share most words with the
+    question, in book order. Nothing is written or explained, only copied."""
+    context, question = user.split("CONTEXT:\n", 1)[1].rsplit("\n\nQUESTION: ", 1)
+    context = re.sub(r"^\[.*\]$", "", context, flags=re.M)
+    sentences = [" ".join(s.split()) for s in re.split(r"(?<!Fig\.)(?<=[.!?])\s+(?=[A-Z])", context)]
+    sentences = list(dict.fromkeys(s for s in sentences if 6 <= len(s.split()) <= 45))
+    asked = set(words(question.split("\n\nANSWER:")[0]))
+    best = sorted(sentences, key=lambda s: -len(asked & set(words(s))))[:3]
+    return " ".join(s for s in sentences if s in best) or context.strip()[:300]
 
 
 def embed(texts: list[str], on_progress=lambda done, total: None) -> np.ndarray:
@@ -48,8 +61,7 @@ def embed(texts: list[str], on_progress=lambda done, total: None) -> np.ndarray:
 
 def chat(system: str, user: str) -> str:
     if C.FAKE_MODELS:
-        # Echo the first retrieved chunk so the whole flow can be tested offline.
-        return "[offline test mode] " + user.split("]\n", 1)[-1].split("\n")[0][:300]
+        return _copy_best_sentences(user)
     r = httpx.post(
         f"{C.OLLAMA_URL}/api/chat",
         timeout=180,

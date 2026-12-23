@@ -64,16 +64,22 @@ def check_question(question: str):
     return next((reason for reason, rule in QUESTION_RULES if rule.search(question)), None)
 
 
-def off_topic_reply(sections) -> str:
-    """The refusal plus three real topics from this chapter, so the student knows what to ask."""
+def main_topics(sections) -> list[str]:
+    """Three topics from the start, middle and end of the PDF, or an empty list."""
     topics = []
     for name in dict.fromkeys(sections):
         name = re.sub(r"^[\d.]+\s+", "", name)  # '11.4 Range of Hearing' -> 'Range of Hearing'
         if name not in ("Introduction", "Summary") and len(name.split()) <= 6:
             topics.append(name.capitalize() if name.isupper() else name)
-    if len(topics) < 3:
+    return [topics[0], topics[len(topics) // 2], topics[-1]] if len(topics) >= 3 else []
+
+
+def off_topic_reply(sections) -> str:
+    """The refusal plus real topics, so the student knows what to ask."""
+    topics = main_topics(sections)
+    if not topics:
         return REFUSAL
-    a, b, c = topics[0], topics[len(topics) // 2], topics[-1]
+    a, b, c = topics
     return f"{REFUSAL} You can ask about topics such as: {a}, {b} or {c}."
 
 
