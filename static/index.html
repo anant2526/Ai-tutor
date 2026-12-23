@@ -70,6 +70,11 @@ function setChat(enabled) {
   $('question').disabled = $('sendBtn').disabled = !enabled;
 }
 
+function ready(topic, name) {
+  topicId = topic.topicId;
+  setStatus(`Ready: ${name}, ${topic.pages} pages, ${topic.chunks} chunks, ${topic.images} diagrams`);
+}
+
 // Calls the API and turns every kind of failure into one readable message.
 async function api(url, options) {
   let response;
@@ -98,9 +103,9 @@ $('uploadForm').onsubmit = async event => {
       if (topic.status === 'processing') showProgress(topic.stage, topic.percent);
     }
     if (topic.status === 'failed') throw new Error(topic.detail);
-    topicId = topic.topicId;
     $('log').replaceChildren();
-    setStatus(`Ready: ${file.name}, ${topic.pages} pages, ${topic.chunks} chunks, ${topic.images} diagrams`);
+    ready(topic, file.name);
+    try { localStorage.setItem('topic', JSON.stringify({ id: topicId, name: file.name })); } catch {}
   } catch (error) {
     setStatus(error.message, true);
   }
@@ -142,6 +147,17 @@ $('chatForm').onsubmit = async event => {
   setChat(true);
   $('question').focus();
 };
+
+// After a page refresh or a server restart, continue with the last chapter if it is still saved.
+(async () => {
+  try {
+    const last = JSON.parse(localStorage.getItem('topic'));
+    const topic = await api('/status/' + last.id);
+    if (topic.status !== 'ready' || topicId || $('uploadBtn').disabled) return;
+    ready(topic, last.name);
+    setChat(true);
+  } catch {}
+})();
 </script>
 </body>
 </html>

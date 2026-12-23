@@ -32,17 +32,24 @@ ANSWER:"""
 
 _PICTURE = r"(diagram|image|picture|figure|photo|drawing)s?"
 _SMALL = r"(me|us|a|an|the|its|some|any|all|proper|neat|labell?ed|with|of|for|on|about)"
-# 'explain echo with a diagram', 'i need diagrams for echo', 'diagram of echo' -> the topic only
+_ASK = r"((can|could|will|would)\s+you\s+)?(please\s+)?((i|we)\s+)?"
+# 'explain echo with a diagram', 'i need diagrams for echo', 'diagram of echo' -> the topic only.
+# The words must be a request: 'How is ultrasound used to give images of organs?' stays as it is.
 DIAGRAM_REQUEST = re.compile(
-    rf"\b(and\s+)?((i|we)\s+)?(need|want|with|using|show|give|draw|include|add|provide|send)\s+({_SMALL}\s+)*"
+    rf"(^|[.?!,]|\band\b)\s*{_ASK}(need|want|show|give|draw|include|add|provide|send)\s+({_SMALL}\s+)*"
     rf"{_PICTURE}\b(\s+(of|for|on|about)\b)?"
+    rf"|\b(with|using)\s+({_SMALL}\s+)*{_PICTURE}\W*$"
     rf"|^\W*{_PICTURE}\s+(of|for|on|about)\b"
-    rf"|(?<!body)(?<!ray)(?<!block)(?<!circuit)(?<!line)(?<!dot)\s+{_PICTURE}\W*$", re.I)
+    rf"|^(?!\W*(how|what|why|which|when|where|who|is|are|do|does|can|explain)\b)(?=.*\b{_PICTURE}\W*$)", re.I)
+_LAST_PICTURE = re.compile(rf"\s+{_PICTURE}\W*$", re.I)
 
 
 def clean_question(question: str) -> str:
     """Remove the request for a picture, so search and the LLM see only the topic."""
-    topic = " ".join(DIAGRAM_REQUEST.sub(" ", question).split()).strip(" ,.")
+    if not wants_diagram(question):
+        return question
+    topic = DIAGRAM_REQUEST.sub(lambda m: " ? " if "?" in m[0] else " ", question)
+    topic = " ".join(_LAST_PICTURE.sub("", topic).split()).replace(" ?", "?").strip(" ,.")
     return topic if len(topic) >= 3 else question
 
 

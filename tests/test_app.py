@@ -434,3 +434,22 @@ def test_caption_match_direction():
     assert images.caption_match("human ear", items) is items[1]
     assert images.caption_match("uses of multiple reflection of sound", items) is None
     assert images.caption_match("sound", items, asked=False) is None
+
+
+@pytest.mark.parametrize("question", [
+    "How is ultrasound used to give images of organs?", "How do bats use echoes to form an image?",
+    "Which organ helps form the image?", "How do plants make poison?", "How do we get drugs from plants?",
+    "What is the initial rule for writing formulae?", "Why do we ignore friction in this rule?",
+])
+def test_ordinary_science_questions_are_left_alone(question):
+    assert guards.check_question(question) is None
+    assert rag.clean_question(question) == question and not rag.wants_diagram(question)
+
+
+@pytest.mark.parametrize("asked,topic", [
+    ("Can you show me a diagram of the ear?", "the ear?"),
+    ("Please give me the diagram of a lever", "a lever"),
+    ("Explain echo and draw a diagram", "Explain echo"),
+])
+def test_polite_diagram_requests(asked, topic):
+    assert rag.clean_question(asked) == topic and rag.wants_diagram(asked)

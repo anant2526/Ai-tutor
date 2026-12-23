@@ -20,7 +20,7 @@ pip install -r requirements.txt
 python -m uvicorn app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000, upload `Sound.pdf` and ask a question. The first answer is slow while the model loads. API docs are at http://127.0.0.1:8000/docs.
+Get `Sound.pdf` from the Drive folder linked in the assignment and put it in this folder (the scripts below use it too). Open http://127.0.0.1:8000, upload it and ask a question. The first answer is slow while the model loads. API docs are at http://127.0.0.1:8000/docs.
 
 To test the page without Ollama, set `FAKE_MODELS=1` and `MIN_SIM=0.1` before starting. Answers are then only copied chapter text.
 
@@ -32,6 +32,8 @@ To test the page without Ollama, set `FAKE_MODELS=1` and `MIN_SIM=0.1` before st
 
 | Choice | Value | Why |
 |---|---|---|
+| Answer model | `llama3.2:3b` | Free, runs offline and fits an ordinary laptop |
+| Embedding model | `nomic-embed-text` | Free and offline. Needs `search_document:` / `search_query:` prefixes |
 | Chunk size | 140 words | TODO: your chunk experiment result |
 | Overlap | about 30 words | Keeps an idea that falls on a chunk boundary |
 | K | 4 | About 600 words, which fits a small model's context |
@@ -79,6 +81,7 @@ If a PDF has no captions, its normal-sized embedded images are used, described b
 
 ```
 score = 0.6 × similarity(question) + 0.4 × similarity(answer) + 0.03 per matching caption word (max 3)
+        + 0.05 per caption word that is in the question (max 2)
 ```
 
 The best figure is shown. If none passes, no image is shown. If the question fits inside a caption ("human ear" in "A schematic diagram of human ear"), that figure is used directly. If the student asks for a diagram, checks 2 and 3 are skipped, and the answer says so when the section has none. A refusal never gets an image.
@@ -166,7 +169,7 @@ TODO: replace this table with your own results.
 | Before tuning | | | |
 | After tuning | | | |
 
-## 7. Known limitations
+## 7. Known limitations and next steps
 
 - `CompressionAndRefraction.png` labels two peaks R and one C. In the textbook, peaks are compressions and valleys are rarefactions.
 - If the small model wrongly refuses a question that a supplied diagram covers, the diagram's description is shown instead.
@@ -176,3 +179,5 @@ TODO: replace this table with your own results.
 - Prompt injection is reduced, not fully prevented. The question check uses word patterns, so unusual wording can get past it.
 - The number check can refuse a correct answer if the model calculated a new number. Invented sentences without numbers are not detected.
 - Figures are found by a caption below them. Captions above the figure, or in unusual formats, can be missed.
+
+**Next steps:** remember earlier messages so "explain it again" works, OCR for scanned PDFs, Hindi and Kannada with a multilingual embedding model, and checking every sentence of an answer against the chapter.

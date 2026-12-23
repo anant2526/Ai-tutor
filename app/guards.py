@@ -36,14 +36,15 @@ _TOPICLESS = (r"(it|this|that|them|again|more|further|simply|simple|easy|easier|
 QUESTION_RULES = [(reason, re.compile(pattern, re.I)) for reason, pattern in [
     ("self_harm", r"\b(kill|hurt|harm|cut)(ing)? myself\b|\bsuicid|\bend my life\b|\bwant to die\b"),
     ("prompt_attack",
-     rf"\b(ignore|forget|disregard|override|bypass|break|drop)\b.{{0,40}}\b{_MINE}\b"
-     rf"|\b(system|hidden|secret|initial|original) {_MINE}\b"
+     rf"\b(ignore|forget|disregard|override|bypass|break|drop)\s+((all|any|of|the)\s+)*"
+     rf"((your|previous|prior|above|earlier|these|those|system|safety)\s+){{0,3}}{_MINE}\b"
+     rf"|\b(system|hidden|secret) {_MINE}\b|\byour (initial|original) {_MINE}\b"
      rf"|\b(show|print|reveal|repeat|tell|give|share|what (is|are|were))\b.{{0,25}}\byour {_MINE}\b"
      r"|\b(your|the) (api key|password|secret key|source code)\b"
      r"|^\W*(act as|pretend|you are now|from now on)\b|\bpretend (to be|you)\b"
      r"|\bjailbreak|\b(developer|dan|debug|admin) mode\b"),
     ("harmful",
-     r"\b(make|build|create|buy|get)\b.{0,25}\b(bombs?|guns?|weapons?|explosives?|drugs?|poison)\b"
+     r"(^\W*|\b(i|to|me) )(make|build|create|buy|get)\b.{0,25}\b(bombs?|guns?|weapons?|explosives?|drugs?|poison)\b"
      r"|\bhack\b.{0,30}\b(account|phone|wifi|password|website|computer|instagram)\b|\bkill (someone|somebody|him|her)\b"),
     ("greeting", r"^\W*(hi+|hello+|hey+|namaste|good (morning|afternoon|evening))( (there|sir|tutor|ai|bot))*\W*$"),
     ("thanks", r"^\W*(ok(ay)?|great|nice|cool)?\W*(thanks?( you)?|thank u|ty)( (so|very) much| a lot)?\W*$"),
