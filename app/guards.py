@@ -22,6 +22,10 @@ REPLIES = {
     "needs_topic": "I can't remember earlier messages, so please name the topic. For example: "
                    "\"Explain echo in simple words\".",
     "which_diagram": "Which topic would you like a diagram for? For example: \"Diagram of a plant cell\".",
+    "lost_powers": "Some powers seem to be missing from your question. Please type them with ^, for example "
+                   "3x^3 - x^2 - x - 4, and ask again.",
+    "cannot_calculate": "I can't calculate this one reliably, so I won't guess. I can explain the method: try "
+                        "asking \"Explain ...\" with the name of the topic.",
     "unclear": "I didn't understand that. Please type a full question about the chapter.",
     "invented_number": "I'm not sure my answer matches the chapter, so I won't guess. Please ask about "
                        "one specific part of the topic.",

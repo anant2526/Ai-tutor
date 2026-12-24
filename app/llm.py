@@ -1,5 +1,6 @@
 """The only file that talks to a model. Swap Ollama for another provider here."""
 import hashlib
+import json
 import re
 
 import httpx
@@ -77,3 +78,26 @@ def chat(system: str, user: str) -> str:
     )
     r.raise_for_status()
     return r.json()["message"]["content"].strip()
+
+
+def fill_plan(system: str, user: str, schema: dict) -> dict:
+    """Ask the model for JSON in a fixed shape. An unusable reply becomes an empty plan."""
+    if C.FAKE_MODELS:
+        return {}
+    r = httpx.post(
+        f"{C.OLLAMA_URL}/api/chat",
+        timeout=180,
+        json={
+            "model": C.CHAT_MODEL,
+            "stream": False,
+            "format": schema,  # Ollama only lets the model write JSON of this shape
+            "options": {"temperature": 0, "num_ctx": 4096},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        },
+    )
+    r.raise_for_status()
+    try:
+        plan = json.loads(r.json()["message"]["content"])
+    except ValueError:
+        return {}
+    return plan if isinstance(plan, dict) else {}

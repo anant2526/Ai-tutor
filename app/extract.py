@@ -33,12 +33,28 @@ def text_blocks(page) -> list[dict]:
     return page.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]
 
 
+def line_text(line) -> str:
+    """The words of a line. Small raised numbers become powers: 3x³ -> 3x^3, m s⁻¹ -> m s^-1"""
+    main = max(line["spans"], key=lambda s: len(s["text"].strip()))
+    text = ""
+    for span in line["spans"]:
+        piece = span["text"]
+        # PyMuPDF marks superscripts. Some PDFs only print them smaller and higher, so check that too.
+        raised = span["flags"] & 1 or (span["size"] < main["size"] * 0.8
+                                       and main["origin"][1] - span["origin"][1] > main["size"] * 0.2)
+        if raised and re.fullmatch(r"[-–−]?([1-9]\d?|[nmk])", piece.strip()) and re.search(r"[\w)]\s*$", text):
+            text = text.rstrip() + "^" + piece.strip().replace("–", "-").replace("−", "-") + piece[len(piece.rstrip()):]
+        else:
+            text += piece
+    return " ".join(text.split())
+
+
 def styled_lines(blocks) -> list[dict]:
     """Every line as {"text", "box", "font", "size"}."""
     result = []
     for block in blocks:
         for line in block.get("lines", []):
-            text = " ".join("".join(s["text"] for s in line["spans"]).split())
+            text = line_text(line)
             if text:
                 main = max(line["spans"], key=lambda s: len(s["text"]))
                 result.append({"text": text, "box": line["bbox"], "font": main["font"], "size": round(main["size"], 1)})
@@ -79,7 +95,7 @@ def _pieces(page, blocks) -> list[tuple]:
     pieces = []
     for block in blocks:
         for line in block.get("lines", []):
-            text = " ".join("".join(s["text"] for s in line["spans"]).split())
+            text = line_text(line)
             text = REPEATED.sub(r"\1", text)
             x = line["bbox"][0]
             y = line["spans"][0]["origin"][1]  # the line the letters sit on

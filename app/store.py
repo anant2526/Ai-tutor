@@ -13,7 +13,7 @@ KEEP = 5  # chapters kept in memory; older ones are read from disk again when ne
 
 
 # Raise this when extraction or chunking code changes, so old saved topics are not reused.
-VERSION = 7
+VERSION = 8
 
 
 def _model_name() -> str:

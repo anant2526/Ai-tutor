@@ -143,6 +143,16 @@ Rule 1 gives one refusal sentence that code can detect. Rule 2 reduces hallucina
 
 **After the model replies**, an answer is replaced if it is empty, refuses, repeats the system prompt, or has a number that is not in the retrieved text. Every case has its own message in `REPLIES`.
 
+### Maths questions
+
+An LLM predicts words, so its calculations can look right and be wrong. Python does the maths instead (`maths.py`):
+
+1. **Keep powers:** raised numbers in the PDF are read as `3x^3`. If a pasted question lost its powers and the book has exactly one matching expression, they are put back. Otherwise the tutor asks for them.
+2. **Plan:** rules recognise common wordings. For other wordings the LLM fills in a small JSON plan, for example `{"tool": "calculate", "expression": "342 * 3 / 2"}`. It never calculates. A plan with an invented number, or one that ignores part of the question, is thrown away.
+3. **Calculate:** SymPy works it out, and the steps are written from its results. Only plain algebra with small powers is accepted, because SymPy's parser can run code.
+
+Tools: evaluate, expand or simplify, factorise, solve (linear and quadratic, one unknown), divide polynomials, find the dividend, arithmetic. For anything else the tutor says that it cannot calculate it. Proofs, geometry and graphs are not covered.
+
 ## 5. API
 
 | Endpoint | Input | Success | Errors |
@@ -186,7 +196,8 @@ TODO: replace this table with your own results.
 - No OCR, so scanned PDFs are rejected.
 - English only.
 - Prompt injection is reduced, not fully prevented. The question check uses word patterns, so unusual wording can get past it.
-- The number check can refuse a correct answer if the model calculated a new number. Invented sentences without numbers are not detected.
+- In word problems the LLM chooses the formula, so the arithmetic is right but the formula can be wrong. The answer says so.
+- The number check can refuse a correct answer if the model calculated a new number itself. Invented sentences without numbers are not detected.
 - Figures are found by a caption below them. Captions above the figure, or in unusual formats, can be missed.
 
 **Next steps:** remember earlier messages so "explain it again" works, OCR for scanned PDFs, Hindi and Kannada with a multilingual embedding model, and checking every sentence of an answer against the chapter.

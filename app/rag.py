@@ -3,7 +3,7 @@ import re
 
 import numpy as np
 
-from . import config as C, guards, images, llm
+from . import config as C, guards, images, llm, maths
 from .search import KeywordIndex, words
 
 SYSTEM = f"""You are a patient science tutor for school students.
@@ -106,6 +106,38 @@ def retrieve(question, chunks, vectors, index=None):
     return [(i, float(sims[i])) for i in ranked[: C.TOP_K]], section, float(sims.max())
 
 
+def calculate(question: str, chunks: list[dict], context: str):
+    """Returns (answer, None), (None, reason to refuse) or (None, None) if this is not a calculation."""
+    question = maths.restore_powers(question, chunks)
+    plan = maths.understand(question)
+    problem = maths.is_problem(question)
+    if plan is None and (problem or len(re.findall(r"\d+(?:\.\d+)?", question)) >= 2 and WORD_PROBLEM.search(question)):
+        plan = llm.fill_plan(maths.PLANNER, f"CONTEXT:\n{context}\n\nQUESTION: {question}", maths.SCHEMA)
+        if maths.invented(plan, question, context) or not maths.covers(plan, question):
+            plan = {}
+    if not plan and not problem:
+        return None, None
+    tool = (plan or {}).get("tool")
+    values = [str(v) for k, v in (plan or {}).items() if k != "tool" and v]
+    # 'Solve 2x + 3x = 10' and 'simplify 2x + 3x' are normal, 'factorise x - 5x + 6' is not.
+    limit = {"expand": 99, "solve": 3}.get(tool, 2)
+    if any(maths.lost_powers(v, limit) for v in values):
+        return None, "lost_powers"
+    try:
+        text = maths.run(plan or {})
+    except maths.CannotCalculate:
+        return None, "cannot_calculate" if problem else None
+    if tool == "solve" and any(maths.lost_powers(v) for v in values):
+        text += "\n\nIf your equation had powers, type them with ^ (x^2) and ask again."
+    if tool == "calculate" and re.search(r"[a-z]{3}", question, re.I) and WORD_PROBLEM.search(question):
+        text += "\n\nPython did the arithmetic. Check that this formula fits your question."
+    return text, None
+
+
+WORD_PROBLEM = re.compile(r"\b(how (much|many|far|long|fast|deep|old|tall)|calculate|find|what (is|will be) the "
+                          r"(distance|speed|time|area|volume|perimeter|cost|length|height|frequency|wavelength|value))\b", re.I)
+
+
 def answer(question: str, chunks: list[dict], vectors: np.ndarray, diagram=None, index=None, asked=False) -> dict:
     blocked = guards.check_question(question)
     if blocked:  # a fixed reply, without searching or calling the LLM
@@ -138,6 +170,18 @@ def answer(question: str, chunks: list[dict], vectors: np.ndarray, diagram=None,
     )
     if diagram:  # the description of the diagram the student will see is study material too
         context += f"\n\n[Diagram | {diagram['title']}]\n{diagram['description']}"
+    sources = [
+        {"chunk": chunks[i]["id"], "pages": chunks[i]["pages"],
+         "section": chunks[i]["section"], "score": round(score, 3)}
+        for i, score in used
+    ]
+    worked_out, problem = calculate(question, chunks, context)  # Python, not the LLM, does maths
+    if problem:
+        return refuse(problem)
+    if worked_out:
+        return {"answer": worked_out, "grounded": True, "reason": "calculated", "top_score": top_score,
+                "sources": sources, "topic_chunks": []}
+
     text = llm.chat(SYSTEM, USER.format(context=context, question=question))
     text = guards.tidy(text)
 
@@ -153,11 +197,7 @@ def answer(question: str, chunks: list[dict], vectors: np.ndarray, diagram=None,
         "grounded": True,
         "reason": "ok",
         "top_score": top_score,
-        "sources": [
-            {"chunk": chunks[i]["id"], "pages": chunks[i]["pages"],
-             "section": chunks[i]["section"], "score": round(score, 3)}
-            for i, score in used
-        ],
+        "sources": sources,
         # The part of the book this answer is really about. Pictures must come from here.
         "topic_chunks": [chunks[i] for i, _ in used if chunks[i]["section"] == section],
     }
