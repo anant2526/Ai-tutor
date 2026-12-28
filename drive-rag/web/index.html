@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive RAG</title>
+<style>
+  :root { --ink:#17211b; --soft:#5c6961; --line:#d5ddd7; --paper:#f6f8f6; --card:#fff; --accent:#0b6b45; --bad:#a3281f; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#e6ece8; --soft:#9aa8a0; --line:#33403a; --paper:#131916; --card:#1b231f; --accent:#5fcf9c; --bad:#ff9a8f; } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.55 system-ui,sans-serif }
+  .page { max-width:1080px; margin:0 auto; padding:32px 16px; display:grid; gap:40px; grid-template-columns:minmax(0,1fr) 300px }
+  @media (max-width:820px) { .page { grid-template-columns:minmax(0,1fr) } }
+  h1 { font-size:26px; margin:0 0 20px } h2 { font-size:16px; margin:0 0 10px }
+  form { display:flex; gap:8px } input { flex:1; min-width:0 }
+  input,button { font:inherit; padding:10px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:inherit }
+  button { cursor:pointer; background:var(--accent); border-color:var(--accent); color:var(--paper); font-weight:600 }
+  button:disabled { opacity:.55; cursor:default }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  #answer { margin-top:28px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:18px }
+  .bad { color:var(--bad) } .soft { color:var(--soft); font-size:14px }
+  #citations { margin-top:20px }
+  details { border-top:1px solid var(--line); padding:10px 0; overflow-wrap:anywhere } summary { cursor:pointer }
+  ul { list-style:none; margin:0; padding:0 } li { padding:8px 0; border-top:1px solid var(--line); overflow-wrap:anywhere }
+  aside label { display:block; margin-top:24px } aside input { width:100% }
+</style>
+</head>
+<body>
+<div class="page">
+  <main>
+    <h1>Ask your Drive</h1>
+    <form id="ask">
+      <input id="query" aria-label="Question" placeholder="What is our refund policy?" minlength="2" maxlength="1000" required autofocus>
+      <button>Ask</button>
+    </form>
+    <div id="answer" aria-live="polite"></div>
+    <div id="citations"></div>
+  </main>
+  <aside>
+    <h2>Documents</h2>
+    <button id="sync">Sync now</button>
+    <p id="status" class="soft" aria-live="polite"></p>
+    <ul id="documents"></ul>
+    <label class="soft">API key, if the server needs one <input id="key" type="password" autocomplete="off"></label>
+  </aside>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+// textContent everywhere: names and texts come from documents and must never run as HTML
+const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls || "" });
+
+async function call(path, options = {}) {
+  let r;
+  try { r = await fetch(path, { ...options, headers: { "Content-Type": "application/json", "X-API-Key": $("key").value } }); }
+  catch { throw new Error("The server does not answer. Is it running?"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Error ${r.status}`);
+  return data;
+}
+
+async function showDocuments() {
+  try {
+    const docs = await call("/documents");
+    $("documents").replaceChildren(...docs.map(d => {
+      const li = make("li", d.file_name);
+      li.append(make("div", `${d.chunks} chunks, changed ${d.modified_time.slice(0, 10)}`, "soft"));
+      return li;
+    }));
+    if (!docs.length) $("status").textContent = "Nothing synced yet.";
+  } catch (e) { $("status").textContent = e.message; }
+}
+
+$("sync").onclick = async () => {
+  $("sync").disabled = true;
+  try {
+    let job = await call("/sync-drive", { method: "POST" });
+    while (job.status === "running") {
+      $("status").textContent = job.to_process ? `Reading file ${job.processed} of ${job.to_process} …` : "Looking for changes …";
+      await new Promise(r => setTimeout(r, 700));
+      job = await call(`/sync-drive/${job.job_id}`);
+    }
+    await showDocuments();
+    $("status").textContent = job.error || [`${job.added.length} new, ${job.updated.length} changed, ${job.deleted.length} removed, ${job.unchanged} unchanged.`,
+      ...job.failed.map(f => `${f.file_name}: ${f.error}`)].join(" ");
+  } catch (e) { $("status").textContent = e.message; }
+  $("sync").disabled = false;
+};
+
+$("ask").onsubmit = async event => {
+  event.preventDefault();
+  const button = event.target.querySelector("button");
+  button.disabled = true;
+  $("citations").replaceChildren();
+  $("answer").className = "soft"; $("answer").textContent = "Searching the documents …";
+  try {
+    const r = await call("/ask", { method: "POST", body: JSON.stringify({ query: $("query").value }) });
+    $("answer").className = ""; $("answer").textContent = r.answer;
+    $("citations").replaceChildren(...r.citations.map(c => {
+      const box = document.createElement("details");
+      box.append(make("summary", `[${c.number}] ${c.file_name}${c.page ? ", page " + c.page : ""}${c.section ? ", " + c.section : ""}`), make("p", c.text, "soft"));
+      if (/^https:\/\//.test(c.link || "")) box.append(Object.assign(make("a", "Open in Drive"), { href: c.link, target: "_blank", rel: "noopener" }));
+      return box;
+    }));
+  } catch (e) { $("answer").className = "bad"; $("answer").textContent = e.message; }
+  button.disabled = false;
+};
+$("key").onchange = showDocuments;
+showDocuments();
+</script>
+</body>
+</html>

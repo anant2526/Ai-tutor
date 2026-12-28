@@ -1,0 +1,29 @@
+# docker compose up --build                        app with FAISS
+# docker compose --profile opensearch up --build   app and OpenSearch (set VECTOR_STORE=opensearch in .env)
+services:
+  app:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    env_file: .env
+    environment:
+      OPENSEARCH_URL: http://opensearch:9200
+      # Ollama runs on your computer, outside the container. Set DOCKER_LLM_BASE_URL in .env for another provider.
+      LLM_BASE_URL: ${DOCKER_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      OLLAMA_URL: http://host.docker.internal:11434
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./secrets:/app/secrets:ro
+      - data:/app/data
+      - models:/home/app/.cache
+
+  opensearch:
+    image: opensearchproject/opensearch:2.19.1
+    profiles: [opensearch]
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"   # for your own computer only
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ports: ["127.0.0.1:9200:9200"]
+    volumes: ["search:/usr/share/opensearch/data"]
+
+volumes: {data: {}, models: {}, search: {}}

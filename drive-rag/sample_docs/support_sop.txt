@@ -1,0 +1,15 @@
+SUPPORT TICKET PROCEDURE
+
+1. Opening a ticket
+Every customer message becomes a ticket within 15 minutes during office hours. Office hours are 9:00 to 18:00, Monday to Saturday.
+
+2. Priorities
+- P1: the customer cannot order or pay. First reply within 30 minutes.
+- P2: a feature is broken but there is a workaround. First reply within 4 hours.
+- P3: questions and wishes. First reply within 2 working days.
+
+3. Escalation
+A P1 ticket that is not solved after 2 hours goes to the engineer on call. After 4 hours the head of support informs the customer by phone.
+
+4. Closing
+A ticket is closed when the customer confirms the solution, or after 7 days without a reply.

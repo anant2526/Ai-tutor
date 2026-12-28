@@ -1,5 +1,7 @@
 # AI Tutor: RAG chatbot with images
 
+> **Phase 2** (questions about a Google Drive) is in [`drive-rag/`](drive-rag/README.md).
+
 Upload a chapter PDF and ask questions about it. Each answer is written only from the chapter and comes with one matching diagram, or none. Everything runs on your own computer with free models.
 
 ## 1. Run it
